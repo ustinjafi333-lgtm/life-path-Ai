@@ -1,0 +1,442 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL PRIMITIVE HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidStringList(arr, maxItems) {
+      return arr is list && arr.size() <= maxItems && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidPriority(p) {
+      return p in ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.email is string && data.email.size() <= 150 &&
+             data.onboardingCompleted is bool &&
+             data.availableDailyHours is number && data.availableDailyHours >= 0.5 && data.availableDailyHours <= 16.0 &&
+             data.preferredTimeOfDay in ['MORNING', 'AFTERNOON', 'EVENING', 'FLEXIBLE'] &&
+             (!('ambition' in data) || (data.ambition is string && data.ambition.size() <= 500)) &&
+             (!('mainGoalsSummary' in data) || (data.mainGoalsSummary is string && data.mainGoalsSummary.size() <= 500)) &&
+             (!('currentSkills' in data) || (data.currentSkills is string && data.currentSkills.size() <= 500)) &&
+             (!('challenges' in data) || (data.challenges is string && data.challenges.size() <= 500)) &&
+             (!('focusAreas' in data) || isValidStringList(data.focusAreas, 12)) &&
+             (!('aiTone' in data) || data.aiTone in ['ENCOURAGING', 'DIRECT', 'ANALYTICAL']) &&
+             (!('dailyRemindersEnabled' in data) || data.dailyRemindersEnabled is bool) &&
+             (!('weeklyReviewEnabled' in data) || data.weeklyReviewEnabled is bool) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidGoal(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.description is string && data.description.size() <= 1000 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             isValidPriority(data.priority) &&
+             data.status in ['ACTIVE', 'PAUSED', 'COMPLETED'] &&
+             data.startDateEpochDay is int &&
+             data.targetDateEpochDay is int &&
+             data.completionPercent is int && data.completionPercent >= 0 && data.completionPercent <= 100 &&
+             (!('aiSummary' in data) || (data.aiSummary is string && data.aiSummary.size() <= 600)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMilestone(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             isValidId(data.goalId) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.description is string && data.description.size() <= 600 &&
+             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 200 &&
+             data.completed is bool &&
+             data.targetDateEpochDay is int &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDailyTask(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             (!('goalId' in data) || (data.goalId is string && data.goalId.size() <= 128)) &&
+             (!('milestoneId' in data) || (data.milestoneId is string && data.milestoneId.size() <= 128)) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.description is string && data.description.size() <= 800 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.scheduledDateEpochDay is int &&
+             data.scheduledTimeLabel is string && data.scheduledTimeLabel.size() <= 30 &&
+             data.plannedMinutes is int && data.plannedMinutes >= 5 && data.plannedMinutes <= 480 &&
+             data.actualMinutes is int && data.actualMinutes >= 0 && data.actualMinutes <= 720 &&
+             isValidPriority(data.priority) &&
+             data.status in ['PENDING', 'COMPLETED', 'SKIPPED'] &&
+             data.notes is string && data.notes.size() <= 1000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidActivityLog(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             (!('goalId' in data) || (data.goalId is string && data.goalId.size() <= 128)) &&
+             (!('taskId' in data) || (data.taskId is string && data.taskId.size() <= 128)) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.dateEpochDay is int &&
+             data.plannedMinutes is int && data.plannedMinutes >= 0 && data.plannedMinutes <= 720 &&
+             data.actualMinutes is int && data.actualMinutes >= 0 && data.actualMinutes <= 720 &&
+             data.status in ['COMPLETED', 'SKIPPED', 'PARTIAL'] &&
+             data.notes is string && data.notes.size() <= 1000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWellnessLog(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.logType in ['WORKOUT', 'MEAL', 'WATER', 'SLEEP', 'LIFESTYLE'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.dateEpochDay is int &&
+             data.valueAmount is number && data.valueAmount >= 0 && data.valueAmount <= 1440 &&
+             data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 24 &&
+             data.notes is string && data.notes.size() <= 600 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFocusRecord(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             (!('goalId' in data) || (data.goalId is string && data.goalId.size() <= 128)) &&
+             data.recordType in ['FOCUS_SESSION', 'DISTRACTION'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.dateEpochDay is int &&
+             data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 720 &&
+             data.notes is string && data.notes.size() <= 600 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAiReport(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.periodDays in [7, 10, 30] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 2500 &&
+             data.completionRate is int && data.completionRate >= 0 && data.completionRate <= 100 &&
+             data.completedCount is int && data.completedCount >= 0 && data.completedCount <= 10000 &&
+             data.pendingCount is int && data.pendingCount >= 0 && data.pendingCount <= 10000 &&
+             data.skippedCount is int && data.skippedCount >= 0 && data.skippedCount <= 10000 &&
+             data.totalFocusMinutes is int && data.totalFocusMinutes >= 0 && data.totalFocusMinutes <= 100000 &&
+             isValidStringList(data.strengths, 10) &&
+             isValidStringList(data.improvements, 10) &&
+             isValidStringList(data.obstacles, 10) &&
+             isValidStringList(data.recommendations, 10) &&
+             data.nextPeriodPlan is string && data.nextPeriodPlan.size() <= 2000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCoachMessage(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.conversationId is string && data.conversationId.size() >= 1 && data.conversationId.size() <= 128 &&
+             data.sender in ['USER', 'COACH'] &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 6000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- USER PROFILE & PRIVATE SUBCOLLECTIONS ---
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'email', 'onboardingCompleted',
+                         'availableDailyHours', 'preferredTimeOfDay', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'email', 'onboardingCompleted',
+                         'availableDailyHours', 'preferredTimeOfDay', 'ambition',
+                         'mainGoalsSummary', 'currentSkills', 'challenges', 'focusAreas',
+                         'aiTone', 'dailyRemindersEnabled', 'weeklyReviewEnabled',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isValidUserProfile(incoming(), userId) &&
+                       isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'email', 'onboardingCompleted',
+                         'availableDailyHours', 'preferredTimeOfDay', 'ambition',
+                         'mainGoalsSummary', 'currentSkills', 'challenges', 'focusAreas',
+                         'aiTone', 'dailyRemindersEnabled', 'weeklyReviewEnabled', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Goals
+      match /goals/{goalId} {
+        allow get: if isOwner(userId) && isValidId(goalId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(goalId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'description', 'category', 'priority', 'status',
+                           'startDateEpochDay', 'targetDateEpochDay', 'completionPercent',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'description', 'category', 'priority', 'status',
+                           'startDateEpochDay', 'targetDateEpochDay', 'completionPercent',
+                           'aiSummary', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidGoal(incoming(), userId);
+
+        allow update: if isValidGoal(incoming(), userId) &&
+                         isOwner(userId) &&
+                         isValidId(goalId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'description', 'category', 'priority', 'status',
+                           'startDateEpochDay', 'targetDateEpochDay', 'completionPercent',
+                           'aiSummary', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(goalId);
+      }
+
+      // Milestones
+      match /milestones/{milestoneId} {
+        allow get: if isOwner(userId) && isValidId(milestoneId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(milestoneId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'goalId', 'title', 'description', 'orderIndex',
+                           'completed', 'targetDateEpochDay', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'goalId', 'title', 'description', 'orderIndex',
+                           'completed', 'targetDateEpochDay', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidMilestone(incoming(), userId);
+
+        allow update: if isValidMilestone(incoming(), userId) &&
+                         isOwner(userId) &&
+                         isValidId(milestoneId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().goalId == existing().goalId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'description', 'orderIndex', 'completed',
+                           'targetDateEpochDay', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(milestoneId);
+      }
+
+      // Daily Tasks
+      match /tasks/{taskId} {
+        allow get: if isOwner(userId) && isValidId(taskId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(taskId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'description', 'category',
+                           'scheduledDateEpochDay', 'scheduledTimeLabel', 'plannedMinutes',
+                           'actualMinutes', 'priority', 'status', 'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'goalId', 'milestoneId', 'title', 'description', 'category',
+                           'scheduledDateEpochDay', 'scheduledTimeLabel', 'plannedMinutes',
+                           'actualMinutes', 'priority', 'status', 'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidDailyTask(incoming(), userId);
+
+        allow update: if isValidDailyTask(incoming(), userId) &&
+                         isOwner(userId) &&
+                         isValidId(taskId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'goalId', 'milestoneId', 'title', 'description', 'category',
+                           'scheduledDateEpochDay', 'scheduledTimeLabel', 'plannedMinutes',
+                           'actualMinutes', 'priority', 'status', 'notes', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(taskId);
+      }
+
+      // Activity Logs
+      match /activity_logs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'category', 'dateEpochDay', 'plannedMinutes',
+                           'actualMinutes', 'status', 'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'goalId', 'taskId', 'title', 'category', 'dateEpochDay',
+                           'plannedMinutes', 'actualMinutes', 'status', 'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidActivityLog(incoming(), userId);
+
+        allow update: if isValidActivityLog(incoming(), userId) &&
+                         isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'goalId', 'taskId', 'title', 'category', 'dateEpochDay',
+                           'plannedMinutes', 'actualMinutes', 'status', 'notes', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+
+      // Wellness Logs
+      match /wellness_logs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'logType', 'title', 'dateEpochDay',
+                           'valueAmount', 'unit', 'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'logType', 'title', 'dateEpochDay',
+                           'valueAmount', 'unit', 'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidWellnessLog(incoming(), userId);
+
+        allow update: if isValidWellnessLog(incoming(), userId) &&
+                         isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'logType', 'title', 'dateEpochDay', 'valueAmount', 'unit', 'notes', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+
+      // Focus Records
+      match /focus_records/{recordId} {
+        allow get: if isOwner(userId) && isValidId(recordId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(recordId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'recordType', 'title', 'dateEpochDay',
+                           'durationMinutes', 'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'goalId', 'recordType', 'title', 'dateEpochDay',
+                           'durationMinutes', 'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidFocusRecord(incoming(), userId);
+
+        allow update: if isValidFocusRecord(incoming(), userId) &&
+                         isOwner(userId) &&
+                         isValidId(recordId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'goalId', 'recordType', 'title', 'dateEpochDay',
+                           'durationMinutes', 'notes', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(recordId);
+      }
+
+      // AI Reports
+      match /ai_reports/{reportId} {
+        allow get: if isOwner(userId) && isValidId(reportId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(reportId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'periodDays', 'title', 'summary', 'completionRate',
+                           'completedCount', 'pendingCount', 'skippedCount', 'totalFocusMinutes',
+                           'strengths', 'improvements', 'obstacles', 'recommendations',
+                           'nextPeriodPlan', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'periodDays', 'title', 'summary', 'completionRate',
+                           'completedCount', 'pendingCount', 'skippedCount', 'totalFocusMinutes',
+                           'strengths', 'improvements', 'obstacles', 'recommendations',
+                           'nextPeriodPlan', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidAiReport(incoming(), userId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(reportId);
+      }
+
+      // AI Coach Messages
+      match /coach_messages/{messageId} {
+        allow get: if isOwner(userId) && isValidId(messageId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(messageId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'conversationId', 'sender', 'content', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'conversationId', 'sender', 'content', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidCoachMessage(incoming(), userId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(messageId);
+      }
+    }
+  }
+}

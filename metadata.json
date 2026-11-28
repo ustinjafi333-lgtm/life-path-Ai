@@ -1,0 +1,6 @@
+{
+  "name": "LifePath AI",
+  "description": "Personal AI development coach for goal breakdown, intelligent daily planning, activity tracking, wellness, focus, and performance analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

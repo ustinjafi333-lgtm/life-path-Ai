@@ -1,0 +1,420 @@
+package com.example.presentation.settings
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.remote.signOutUser
+import com.example.domain.model.IntegrationState
+import com.example.domain.model.IntegrationStatusItem
+import com.example.domain.model.ThemePreference
+import com.example.presentation.LifePathViewModel
+import com.example.ui.components.LifePathCard
+import com.example.ui.theme.LocalLifePathColors
+import com.example.utils.DateFormatUtils
+import com.example.workers.DailyReminderWorker
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    viewModel: LifePathViewModel,
+    isOnline: Boolean,
+    onBack: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onSignedOut: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    val themePref by viewModel.themePreference.collectAsStateWithLifecycle()
+    val dailyReminder by viewModel.dailyReminderEnabled.collectAsStateWithLifecycle()
+    val weeklyReview by viewModel.weeklyReviewEnabled.collectAsStateWithLifecycle()
+    val focusReminder by viewModel.focusReminderEnabled.collectAsStateWithLifecycle()
+    val lastSyncMillis by viewModel.lastSyncMillis.collectAsStateWithLifecycle()
+    val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
+
+    var showDeleteAllDialog by remember { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.setDailyReminder(true)
+            DailyReminderWorker.schedule(context, true)
+            viewModel.showMessage("Daily reminders enabled")
+        } else {
+            viewModel.setDailyReminder(false)
+            DailyReminderWorker.schedule(context, false)
+            viewModel.showMessage("Notification permission denied — enable in Android Settings")
+        }
+    }
+
+    val integrations = remember {
+        listOf(
+            IntegrationStatusItem(
+                name = "Firebase Auth (Google Sign-In)",
+                description = "Jetpack Credential Manager + Firebase Auth",
+                status = IntegrationState.ACTIVE
+            ),
+            IntegrationStatusItem(
+                name = "Cloud Firestore Sync",
+                description = "Named database with user-scoped zero-trust rules",
+                status = IntegrationState.ACTIVE
+            ),
+            IntegrationStatusItem(
+                name = "Firebase AI Logic (Gemini)",
+                description = "Live AI roadmap, daily planning, reports & streaming coach",
+                status = IntegrationState.ACTIVE
+            ),
+            IntegrationStatusItem(
+                name = "Room Local-First Cache & WorkManager",
+                description = "Offline CRUD storage with background synchronization",
+                status = IntegrationState.ACTIVE
+            ),
+            IntegrationStatusItem(
+                name = "External Cloud Functions (/backend)",
+                description = "Node.js 22 Gen 2 project included; deploy separately via Firebase CLI",
+                status = IntegrationState.NOT_CONFIGURED
+            ),
+            IntegrationStatusItem(
+                name = "Email/Password Auth & FCM Push",
+                description = "Not enabled in this workspace; Google Sign-In & local WorkManager reminders are active",
+                status = IntegrationState.NOT_CONFIGURED
+            )
+        )
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Settings") },
+                navigationIcon = {
+                    IconButton(onClick = onBack, modifier = Modifier.testTag("settings_back")) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Profile Link
+            LifePathCard(
+                onClick = onOpenProfile,
+                modifier = Modifier.testTag("settings_profile_card")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(Icons.Rounded.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Personal Profile & Coaching Preferences", style = MaterialTheme.typography.titleSmall)
+                        Text("Edit ambition, available hours, skills & AI tone", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+
+            // Appearance
+            LifePathCard {
+                Text("Appearance", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemePreference.entries.forEach { pref ->
+                        FilterChip(
+                            selected = themePref == pref,
+                            onClick = { viewModel.setTheme(pref) },
+                            label = { Text(pref.label) },
+                            modifier = Modifier.testTag("settings_theme_${pref.name.lowercase()}")
+                        )
+                    }
+                }
+            }
+
+            // Notifications & Reminders
+            LifePathCard {
+                Text("Notifications & Reminders", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                SettingToggleRow(
+                    title = "Daily Planning Reminder",
+                    subtitle = "Scheduled local WorkManager check-in",
+                    checked = dailyReminder,
+                    onCheckedChange = { wantEnable ->
+                        if (wantEnable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            val granted = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.POST_NOTIFICATIONS
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (granted) {
+                                viewModel.setDailyReminder(true)
+                                DailyReminderWorker.schedule(context, true)
+                            } else {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        } else {
+                            viewModel.setDailyReminder(wantEnable)
+                            DailyReminderWorker.schedule(context, wantEnable)
+                        }
+                    }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                SettingToggleRow(
+                    title = "Weekly Review Prompt",
+                    subtitle = "Remind me to generate a 7-day AI progress report",
+                    checked = weeklyReview,
+                    onCheckedChange = { viewModel.setWeeklyReview(it) }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                SettingToggleRow(
+                    title = "Focus Session Cues",
+                    subtitle = "Show subtle focus prompts on Home dashboard",
+                    checked = focusReminder,
+                    onCheckedChange = { viewModel.setFocusReminder(it) }
+                )
+            }
+
+            // Sync Status Card
+            LifePathCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Cloud Sync", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = if (lastSyncMillis > 0L) {
+                                "Last synced: ${DateFormatUtils.formatMillis(lastSyncMillis)}"
+                            } else {
+                                "Pending initial cloud sync"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { viewModel.syncNow() },
+                        enabled = isOnline && !isSyncing,
+                        modifier = Modifier.testTag("settings_sync_now_button")
+                    ) {
+                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isSyncing) "Syncing..." else "Sync Now")
+                    }
+                }
+            }
+
+            // Integration Status Panel (Honest Transparency)
+            LifePathCard {
+                Text("Integration Status", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(10.dp))
+                integrations.forEachIndexed { idx, item ->
+                    val ext = LocalLifePathColors.current
+                    val (bg, fg) = when (item.status) {
+                        IntegrationState.ACTIVE -> ext.successContainer to ext.success
+                        IntegrationState.CONFIGURED -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.primary
+                        IntegrationState.NOT_CONFIGURED -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.name, style = MaterialTheme.typography.titleSmall)
+                            Text(item.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Surface(color = bg, shape = RoundedCornerShape(999.dp)) {
+                            Text(
+                                text = item.status.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = fg,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    if (idx < integrations.lastIndex) {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    }
+                }
+            }
+
+            // Data Export & Danger Zone
+            LifePathCard {
+                Text("Data & Privacy", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = {
+                        viewModel.exportDataJson { json ->
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "application/json"
+                                putExtra(Intent.EXTRA_SUBJECT, "LifePath AI Personal Data Export")
+                                putExtra(Intent.EXTRA_TEXT, json)
+                            }
+                            context.startActivity(Intent.createChooser(shareIntent, "Export LifePath AI Data"))
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_export_data_button")
+                ) {
+                    Icon(Icons.Rounded.Download, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Export My Data (JSON)")
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { showDeleteAllDialog = true },
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_delete_all_button")
+                ) {
+                    Icon(Icons.Rounded.DeleteForever, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Delete All Personal Data")
+                }
+            }
+
+            // Sign Out
+            Button(
+                onClick = {
+                    signOutUser(
+                        credentialManager = credentialManager,
+                        scope = scope,
+                        onSignOutComplete = onSignedOut
+                    )
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .testTag("settings_sign_out_button")
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Sign Out")
+            }
+
+            // About
+            LifePathCard {
+                Text("About LifePath AI", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "LifePath AI – Your Personal AI Development Coach • Version 1.0.0\nBuilt with Kotlin, Jetpack Compose, Material Design 3, Room, Cloud Firestore, and Firebase AI Logic.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    if (showDeleteAllDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteAllDialog = false },
+            title = { Text("Delete All Personal Data?") },
+            text = { Text("This permanently deletes all your goals, milestones, tasks, logs, wellness entries, focus sessions, AI reports, and coach messages from both this device and Cloud Firestore.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteAllDialog = false
+                        viewModel.deleteAllData {}
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text("Delete Everything") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteAllDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SettingToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}

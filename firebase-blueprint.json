@@ -1,0 +1,218 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile, onboarding preferences, and AI coaching settings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching path owner." },
+        "displayName": { "type": "string", "description": "User display name (1..80 chars)." },
+        "email": { "type": "string", "description": "User email address (0..150 chars)." },
+        "onboardingCompleted": { "type": "boolean", "description": "Whether onboarding interview finished." },
+        "availableDailyHours": { "type": "number", "description": "Daily hours available for personal goals (0.5..16)." },
+        "preferredTimeOfDay": { "type": "string", "enum": ["MORNING", "AFTERNOON", "EVENING", "FLEXIBLE"] },
+        "ambition": { "type": "string", "description": "Primary long-term ambition." },
+        "mainGoalsSummary": { "type": "string", "description": "Top three goals summary from onboarding." },
+        "currentSkills": { "type": "string", "description": "Current skills and experience." },
+        "challenges": { "type": "string", "description": "Common obstacles affecting progress." },
+        "focusAreas": { "type": "array", "description": "Selected life development areas (max 12)." },
+        "aiTone": { "type": "string", "enum": ["ENCOURAGING", "DIRECT", "ANALYTICAL"] },
+        "dailyRemindersEnabled": { "type": "boolean" },
+        "weeklyReviewEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "email", "onboardingCompleted", "availableDailyHours", "preferredTimeOfDay", "createdAt", "updatedAt"]
+    },
+    "Goal": {
+      "title": "Goal",
+      "description": "Personal development goal with category, priority, target deadline, and status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "priority": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "PAUSED", "COMPLETED"] },
+        "startDateEpochDay": { "type": "integer" },
+        "targetDateEpochDay": { "type": "integer" },
+        "completionPercent": { "type": "integer" },
+        "aiSummary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "title", "description", "category", "priority", "status", "startDateEpochDay", "targetDateEpochDay", "completionPercent", "createdAt", "updatedAt"]
+    },
+    "Milestone": {
+      "title": "Milestone",
+      "description": "Structured milestone belonging to a personal goal.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "goalId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "orderIndex": { "type": "integer" },
+        "completed": { "type": "boolean" },
+        "targetDateEpochDay": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "goalId", "title", "description", "orderIndex", "completed", "targetDateEpochDay", "createdAt", "updatedAt"]
+    },
+    "DailyTask": {
+      "title": "DailyTask",
+      "description": "Scheduled daily task linked optionally to a goal and milestone.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "goalId": { "type": "string" },
+        "milestoneId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "scheduledDateEpochDay": { "type": "integer" },
+        "scheduledTimeLabel": { "type": "string" },
+        "plannedMinutes": { "type": "integer" },
+        "actualMinutes": { "type": "integer" },
+        "priority": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+        "status": { "type": "string", "enum": ["PENDING", "COMPLETED", "SKIPPED"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "title", "description", "category", "scheduledDateEpochDay", "scheduledTimeLabel", "plannedMinutes", "actualMinutes", "priority", "status", "notes", "createdAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Historical record of completed, partial, or skipped activities.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "goalId": { "type": "string" },
+        "taskId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "dateEpochDay": { "type": "integer" },
+        "plannedMinutes": { "type": "integer" },
+        "actualMinutes": { "type": "integer" },
+        "status": { "type": "string", "enum": ["COMPLETED", "SKIPPED", "PARTIAL"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "title", "category", "dateEpochDay", "plannedMinutes", "actualMinutes", "status", "notes", "createdAt", "updatedAt"]
+    },
+    "WellnessLog": {
+      "title": "WellnessLog",
+      "description": "General personal wellness log for workouts, meals, hydration, sleep, and lifestyle.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "logType": { "type": "string", "enum": ["WORKOUT", "MEAL", "WATER", "SLEEP", "LIFESTYLE"] },
+        "title": { "type": "string" },
+        "dateEpochDay": { "type": "integer" },
+        "valueAmount": { "type": "number" },
+        "unit": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "logType", "title", "dateEpochDay", "valueAmount", "unit", "notes", "createdAt", "updatedAt"]
+    },
+    "FocusRecord": {
+      "title": "FocusRecord",
+      "description": "Focus session or recorded distraction entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "goalId": { "type": "string" },
+        "recordType": { "type": "string", "enum": ["FOCUS_SESSION", "DISTRACTION"] },
+        "title": { "type": "string" },
+        "dateEpochDay": { "type": "integer" },
+        "durationMinutes": { "type": "integer" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "recordType", "title", "dateEpochDay", "durationMinutes", "notes", "createdAt", "updatedAt"]
+    },
+    "AiReport": {
+      "title": "AiReport",
+      "description": "Saved 7-day, 10-day, or 30-day measured performance and AI coaching report.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "periodDays": { "type": "integer", "enum": [7, 10, 30] },
+        "title": { "type": "string" },
+        "summary": { "type": "string" },
+        "completionRate": { "type": "integer" },
+        "completedCount": { "type": "integer" },
+        "pendingCount": { "type": "integer" },
+        "skippedCount": { "type": "integer" },
+        "totalFocusMinutes": { "type": "integer" },
+        "strengths": { "type": "array" },
+        "improvements": { "type": "array" },
+        "obstacles": { "type": "array" },
+        "recommendations": { "type": "array" },
+        "nextPeriodPlan": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "periodDays", "title", "summary", "completionRate", "completedCount", "pendingCount", "skippedCount", "totalFocusMinutes", "strengths", "improvements", "obstacles", "recommendations", "nextPeriodPlan", "createdAt", "updatedAt"]
+    },
+    "CoachMessage": {
+      "title": "CoachMessage",
+      "description": "Personal AI Coach conversation message.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "conversationId": { "type": "string" },
+        "sender": { "type": "string", "enum": ["USER", "COACH"] },
+        "content": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "conversationId", "sender", "content", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user's private profile and onboarding preferences."
+    },
+    "/users/{userId}/goals/{goalId}": {
+      "schema": { "$ref": "#/entities/Goal" },
+      "description": "User-owned personal development goals."
+    },
+    "/users/{userId}/milestones/{milestoneId}": {
+      "schema": { "$ref": "#/entities/Milestone" },
+      "description": "User-owned goal milestones."
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/DailyTask" },
+      "description": "User-owned daily planner tasks."
+    },
+    "/users/{userId}/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "User-owned historical activity tracking records."
+    },
+    "/users/{userId}/wellness_logs/{logId}": {
+      "schema": { "$ref": "#/entities/WellnessLog" },
+      "description": "User-owned fitness, nutrition, sleep, hydration, and lifestyle records."
+    },
+    "/users/{userId}/focus_records/{recordId}": {
+      "schema": { "$ref": "#/entities/FocusRecord" },
+      "description": "User-owned focus sessions and distraction logs."
+    },
+    "/users/{userId}/ai_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/AiReport" },
+      "description": "User-owned generated 7-day, 10-day, and 30-day reports."
+    },
+    "/users/{userId}/coach_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/CoachMessage" },
+      "description": "User-owned AI Coach conversation history."
+    }
+  }
+}

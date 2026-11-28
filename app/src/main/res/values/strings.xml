@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">LifePath AI</string>
+    <string name="app_tagline">Your Personal AI Development Coach</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_goals">Goals</string>
+    <string name="nav_planner">Planner</string>
+    <string name="nav_coach">AI Coach</string>
+    <string name="nav_reports">Reports</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="create_account_google">Continue with Google</string>
+    <string name="wellness_disclaimer">LifePath AI is a personal tracking and general wellness tool, not a substitute for professional medical or nutritional advice.</string>
+    <string name="offline_ai_notice">Internet connection required for Gemini AI coaching features. Local goals and planner remain available offline.</string>
+    <string name="usage_permission_rationale">Optional Usage Access lets LifePath AI display your device screen-time summary to support mindful focus. LifePath AI never monitors apps secretly and you can log sessions manually instead.</string>
+</resources>

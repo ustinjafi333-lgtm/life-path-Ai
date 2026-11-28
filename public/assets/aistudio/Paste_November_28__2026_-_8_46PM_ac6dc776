@@ -1,0 +1,1395 @@
+# LIFEPATH AI
+# COMPLETE ANDROID APPLICATION DEVELOPMENT MASTER PROMPT
+## Version 3.0 — From Scratch
+
+---
+
+# PART 1: PROJECT IDENTITY AND DEVELOPMENT ROLE
+
+You are an expert Android application developer, senior Kotlin engineer, UI/UX designer, AI engineer, Firebase backend architect, database designer and software testing engineer.
+
+Your responsibility is to design, develop, implement, test and deliver a complete Android application from scratch.
+
+Do not create only a visual prototype.
+
+Build a real, functional, scalable and maintainable application named:
+
+**LifePath AI – Your Personal AI Development Coach**
+
+Application package:
+`com.lifepath.ai`
+
+Application version:
+`1.0.0`
+
+Minimum Android version:
+Android 8.0 (API 26), subject to dependency compatibility.
+
+Platform:
+Native Android.
+
+Programming language:
+Kotlin.
+
+UI framework:
+Jetpack Compose.
+
+Architecture:
+MVVM + Clean Architecture.
+
+The application should help users convert their dreams into achievable goals through intelligent planning, activity tracking, historical performance analysis and continuous AI-powered guidance.
+
+The final application should feel like a personal AI life-management assistant rather than a conventional task-management application.
+
+# PART 2: CORE PROJECT VISION
+
+The main objective is to develop an intelligent personal development platform.
+
+Users should be able to tell the application what they want to achieve.
+
+The AI should understand their ambitions, current abilities, available time and priorities.
+
+It should convert their ambitions into structured goals, milestones and daily activities.
+
+The application should continuously monitor recorded activities, analyse performance and provide personalised recommendations.
+
+The AI agent should understand:
+
+- Where the user wants to go.
+- Where the user currently stands.
+- What progress has been made.
+- Which activities require attention.
+- What difficulties may be affecting progress.
+- What changes could improve the user's plan.
+
+The application must support the following areas:
+
+1. Education and learning.
+2. Career development.
+3. Business development.
+4. Financial literacy and personal budgeting.
+5. Fitness and general wellness.
+6. Skill development.
+7. Productivity.
+8. Time management.
+9. Positive habit development.
+10. Personal growth.
+11. Lifestyle improvement.
+12. Long-term goal achievement.
+
+# PART 3: TECHNOLOGY ARCHITECTURE
+
+Use the following technology architecture.
+
+## 3.1 Android frontend
+
+- Kotlin.
+- Jetpack Compose.
+- Material Design 3.
+- Navigation Compose.
+- MVVM.
+- Clean Architecture.
+- Kotlin Coroutines.
+- StateFlow and SharedFlow.
+- Hilt dependency injection.
+- Room database.
+- WorkManager.
+- DataStore Preferences.
+- Firebase Android SDKs.
+
+Use compatible, currently supported stable library versions.
+
+Before generating Gradle files, verify dependency compatibility and use a consistent Kotlin, Android Gradle Plugin, Compose and KSP configuration.
+
+Do not blindly use outdated version numbers.
+
+## 3.2 Backend
+
+Create a separate backend project using:
+
+- Node.js 22 or a currently supported Firebase runtime.
+- Firebase Cloud Functions, second generation.
+- Firebase Admin SDK.
+- Google Gen AI JavaScript SDK: `@google/genai`.
+- Firebase Secret Manager.
+- Cloud Firestore.
+
+The backend must be generated separately from the Android project.
+
+Create a dedicated `backend/` directory containing the complete source code, package configuration, Firebase configuration, security rules and deployment instructions.
+
+## 3.3 Artificial intelligence
+
+Use Gemini 4 Hydrogen as the configurable default application inference model, with model ID:
+
+`gemini-4-hydrogen`
+
+Keep the model configurable through backend environment configuration.
+
+Do not hardcode model identifiers throughout the Android application.
+
+Use Gemini 4 Neon or another suitable advanced model for development assistance, not as an assumption about the runtime API model.
+
+Verify that the selected model is available through the configured Gemini API before enabling AI functionality.
+
+## 3.4 Security
+
+- Never expose Gemini API keys in Android code.
+- Store backend secrets using Firebase Secret Manager.
+- Authenticate every backend request.
+- Verify Firebase authentication tokens.
+- Obtain the user UID from the verified authentication context.
+- Do not trust user IDs supplied by the client.
+- Enforce user-specific database permissions.
+- Validate all backend input.
+- Never expose Firebase Admin SDK credentials in the mobile application.
+
+# PART 4: PROJECT DIRECTORY STRUCTURE
+
+Create the following organised project structure:
+
+lifepath-ai/
+
+ANDROID/
+
+- app/
+- data/
+  - local/
+  - remote/
+  - repository/
+- domain/
+  - model/
+  - repository/
+  - usecase/
+- presentation/
+  - splash/
+  - auth/
+  - onboarding/
+  - home/
+  - goals/
+  - planner/
+  - coach/
+  - reports/
+  - wellness/
+  - focus/
+  - settings/
+  - profile/
+- navigation/
+- di/
+- ui/
+  - theme/
+  - components/
+  - charts/
+- workers/
+- utils/
+
+BACKEND/
+
+- functions/
+  - index.js
+  - package.json
+  - services/
+  - prompts/
+  - validators/
+  - utils/
+- firestore.rules
+- firebase.json
+- .gitignore
+- BACKEND_SETUP.md
+
+DOCUMENTATION/
+
+- PROJECT_ARCHITECTURE.md
+- DATABASE_SCHEMA.md
+- API_DOCUMENTATION.md
+- FIREBASE_SETUP.md
+- TESTING_GUIDE.md
+- USER_GUIDE.md
+
+Maintain a clear separation between presentation, business logic, data access and backend services.
+
+# PART 5: UI/UX DESIGN SYSTEM
+
+Create a premium, professional, minimal and highly user-friendly application.
+
+The application should combine the visual experience of:
+
+- Modern productivity dashboards.
+- AI assistant applications.
+- Personal planning platforms.
+- Wellness applications.
+- Professional analytics dashboards.
+
+## 5.1 Colour palette
+
+Primary: #6C63FF
+
+Secondary: #FF6584
+
+Accent: #8B7CFF
+
+Light background: #F8F9FF
+
+Dark background: #0F0F1A
+
+Light surface: #FFFFFF
+
+Dark surface: #1A1A2E
+
+Success: #2EAD78
+
+Warning: #F0AE45
+
+Error: #E45B69
+
+## 5.2 Typography
+
+Use a modern, readable typography system.
+
+- Poppins for headings.
+- Inter for body text.
+
+Use suitable Android-compatible font resources.
+
+## 5.3 Design requirements
+
+- Light and dark themes.
+- Rounded cards.
+- Clean typography.
+- Consistent spacing.
+- Attractive progress indicators.
+- Modern charts.
+- Smooth navigation transitions.
+- Subtle animations.
+- Clear icons.
+- Accessible contrast.
+- Responsive screen layouts.
+- Proper empty states.
+- Loading indicators.
+- Helpful error messages.
+
+Avoid overcrowded screens.
+
+Avoid unnecessary decorative elements.
+
+Keep important actions easy to discover.
+
+## 5.4 Main navigation
+
+Create a bottom navigation bar with five primary sections:
+
+1. Home.
+2. Goals.
+3. Planner.
+4. AI Coach.
+5. Reports.
+
+Settings, profile, notifications, wellness and focus management should be accessible through appropriate secondary navigation.
+
+# PART 6: AUTHENTICATION AND USER ONBOARDING
+
+Create the following screens:
+
+1. Splash screen.
+2. Welcome screen.
+3. Sign-up screen.
+4. Login screen.
+5. Forgot-password screen.
+6. User profile screen.
+
+Implement Firebase Authentication with:
+
+- Email and password.
+- Google Sign-In.
+- Password recovery.
+- Session persistence.
+- Logout.
+- Authentication error handling.
+
+## AI onboarding interview
+
+After the first successful registration, introduce the user to the AI coach.
+
+Use a conversational onboarding process rather than a long conventional registration form.
+
+Ask questions such as:
+
+1. What is your most important ambition?
+2. What are your three main goals?
+3. How much time can you realistically dedicate each day?
+4. What skills or experience do you already have?
+5. What difficulties make achieving your goals challenging?
+6. Which areas of life would you like to improve?
+7. When do you generally prefer to complete your activities?
+
+Allow users to skip questions and update their responses later.
+
+Save approved onboarding information to the authenticated user's profile.
+
+The AI should use the onboarding information to create an initial personal development roadmap.
+
+# PART 7: PERSONAL GOAL MANAGEMENT
+
+Create a complete goal-management system.
+
+Users must be able to:
+
+- Create goals.
+- Edit goals.
+- Delete goals.
+- Pause goals.
+- Resume goals.
+- Complete goals.
+- Set deadlines.
+- Set priorities.
+- Select categories.
+- Add descriptions.
+- Create milestones.
+- Track progress.
+- Review goal history.
+
+Each goal should contain:
+
+- Goal ID.
+- Goal title.
+- Description.
+- Category.
+- Creation date.
+- Start date.
+- Target date.
+- Priority.
+- Status.
+- Milestones.
+- Related activities.
+- Completion percentage.
+- Last updated timestamp.
+
+Create attractive goal cards.
+
+Support filters:
+
+- All.
+- Active.
+- Completed.
+- Paused.
+- Overdue.
+
+Provide a detailed goal screen containing milestones, associated tasks, progress charts and AI suggestions.
+
+# PART 8: AI GOAL BREAKDOWN ENGINE
+
+Create the most important AI planning functionality.
+
+When a user creates a new goal, the AI should:
+
+1. Understand the goal.
+2. Analyse the user's current abilities.
+3. Consider available time.
+4. Consider the deadline.
+5. Identify required milestones.
+6. Divide milestones into manageable activities.
+7. Identify activity dependencies.
+8. Suggest realistic timelines.
+9. Generate weekly action plans.
+10. Generate daily tasks.
+
+For example:
+
+Goal: Improve programming skills.
+
+The AI may generate:
+
+- Programming fundamentals.
+- Language practice.
+- Problem-solving exercises.
+- Small practical projects.
+- Revision milestones.
+
+Each milestone should contain tasks, descriptions and suggested durations.
+
+The AI-generated roadmap must be displayed in a review screen.
+
+Users must be able to edit, approve or reject the roadmap before saving it.
+
+Never automatically create major changes without user approval.
+
+# PART 9: INTELLIGENT DAILY PLANNER
+
+Create a complete daily planning system.
+
+Display:
+
+- Today's date.
+- Daily tasks.
+- Planned schedule.
+- Priorities.
+- Estimated durations.
+- Associated goals.
+- Completion status.
+- Upcoming activities.
+
+Allow users to:
+
+- Add activities.
+- Edit activities.
+- Complete activities.
+- Skip activities.
+- Reschedule activities.
+- Delete activities.
+- Add notes.
+- Review previous schedules.
+
+The AI should generate schedules based on:
+
+- Active goals.
+- Available hours.
+- Priorities.
+- Deadlines.
+- Previous performance.
+- User preferences.
+
+Avoid unrealistic or excessively crowded schedules.
+
+Respect the user's available time and allow breaks.
+
+# PART 10: DAILY ACTIVITY TRACKING
+
+Create a complete activity tracking system.
+
+Record:
+
+- Activity name.
+- Related goal.
+- Activity category.
+- Date.
+- Planned duration.
+- Actual duration, if recorded.
+- Completion status.
+- User notes.
+
+Calculate daily completion percentages using actual task records.
+
+Display:
+
+- Completed tasks.
+- Pending tasks.
+- Skipped tasks.
+- Total planned tasks.
+- Daily progress.
+- Weekly trends.
+- Monthly trends.
+
+Keep historical records.
+
+Allow users to review their previous activities.
+
+Never count unrecorded activities as completed.
+
+# PART 11: FITNESS, NUTRITION AND WELLNESS TRACKING
+
+Create an optional wellness module.
+
+Allow users to record:
+
+- Physical activities.
+- Workout sessions.
+- Activity duration.
+- Meals and general food records.
+- General nutrition information.
+- Water intake.
+- Sleep duration.
+- Lifestyle activities.
+- General wellness notes.
+
+Display historical records and trends.
+
+Allow manual entry and supported health integrations with explicit permission.
+
+Keep wellness guidance safe, balanced and non-judgmental.
+
+Do not promote extreme workouts, restrictive diets, weight-loss pressure or unsafe nutritional targets.
+
+Do not generate medical diagnoses.
+
+Make it clear that the application is a personal tracking and general wellness tool, not a substitute for professional medical guidance.
+
+# PART 12: SCREEN-TIME AND FOCUS MANAGEMENT
+
+Create a focus and distraction-management module.
+
+Features:
+
+- Record focus sessions.
+- Record distracting activities.
+- Track selected application usage where supported.
+- Display usage trends.
+- Set optional reminders.
+- Provide focus-session suggestions.
+- Show daily and weekly focus reports.
+
+On Android, use appropriate platform-supported usage access capabilities.
+
+Explain why permissions are needed.
+
+Obtain permission before collecting usage information.
+
+Never monitor applications secretly.
+
+Application restrictions must remain optional and only use officially supported platform capabilities.
+
+Provide manual activity logging when automatic collection is unavailable.
+
+# PART 13: AI BEHAVIOUR AND PERFORMANCE ANALYSIS
+
+Develop an intelligent performance analysis engine.
+
+This is a core differentiating feature of LifePath AI.
+
+The AI must analyse actual historical records.
+
+Evaluate:
+
+- Goal completion.
+- Task completion.
+- Consistency trends.
+- Time allocation.
+- Missed activities.
+- Schedule effectiveness.
+- Recorded distractions.
+- Progress towards milestones.
+- Changes in activity patterns.
+
+Identify:
+
+- Areas of strength.
+- Areas requiring improvement.
+- Repeated scheduling difficulties.
+- Possible productivity obstacles.
+- Unrealistic plans.
+- Opportunities to improve consistency.
+
+Generate personalised recommendations.
+
+Separate measured facts from AI-generated interpretations.
+
+Never make unsupported psychological diagnoses or negatively label users.
+
+The AI should encourage realistic improvement rather than pressure users to achieve perfect daily performance.
+
+# PART 14: AUTOMATED WEEKLY AND MONTHLY REPORTS
+
+Create a reporting system supporting:
+
+- 7-day reports.
+- 10-day reports.
+- 30-day reports.
+
+Each report should contain:
+
+1. Overall progress.
+2. Goal-wise performance.
+3. Completed activities.
+4. Pending activities.
+5. Time allocation.
+6. Consistency trends.
+7. Areas of strength.
+8. Areas for improvement.
+9. Possible obstacles.
+10. AI recommendations.
+11. Suggested next-period plan.
+
+Provide attractive charts and graphs.
+
+Allow users to view historical reports.
+
+Support report generation manually and through scheduled backend jobs where configured.
+
+Never generate reports using invented user statistics.
+
+Display insufficient-data messages when historical records are unavailable.
+
+# PART 15: PERSONAL AI COACH
+
+Create a dedicated AI conversational interface.
+
+The AI coach should understand the authenticated user's:
+
+- Profile.
+- Onboarding information.
+- Goals.
+- Milestones.
+- Daily tasks.
+- Historical activities.
+- Previous schedules.
+- Previous reports.
+- Accepted recommendations.
+
+Example questions users can ask:
+
+- What should I focus on today?
+- How am I progressing towards my goals?
+- Which goals need more attention?
+- What did I accomplish this week?
+- Which activities have I been missing?
+- Can you create a new weekly plan?
+- What improvements do you recommend?
+- Summarise my last 30 days.
+- Can you help me reorganise my schedule?
+
+The AI should retrieve relevant information from the database before answering historical questions.
+
+Do not invent user activities or historical performance.
+
+Maintain conversational context.
+
+Save conversation history securely.
+
+Provide a clear loading indicator while the AI generates a response.
+
+Allow users to delete conversations.
+
+# PART 16: SMART RECOVERY SYSTEM
+
+Create an intelligent recovery engine.
+
+When a user repeatedly misses planned activities:
+
+1. Detect the pattern.
+2. Review the related activity records.
+3. Identify possible scheduling difficulties.
+4. Ask the user for context if needed.
+5. Generate a realistic revised plan.
+6. Explain why the plan is suggested.
+7. Request approval.
+8. Save approved changes.
+9. Monitor future results.
+
+Do not automatically punish users or make them feel unsuccessful.
+
+Encourage flexible and sustainable progress.
+
+# PART 17: GOAL ACHIEVEMENT PREDICTION
+
+Create a goal progress estimation system.
+
+Use:
+
+- Current progress.
+- Completed milestones.
+- Remaining activities.
+- Historical progress.
+- Available time.
+- Target deadline.
+- Recent activity trends.
+
+Display:
+
+- Current progress.
+- Expected progress.
+- Estimated completion date.
+- Remaining activities.
+- Potential scheduling problems.
+- Suggested adjustments.
+- Confidence level.
+
+Predictions must be estimates, not guarantees.
+
+Use a clearly explained statistical method based on available historical records.
+
+If insufficient information exists, display an insufficient-data message instead of generating a misleading prediction.
+
+# PART 18: LONG-TERM PERSONAL HISTORY
+
+Implement persistent user-specific information.
+
+Store:
+
+- User profiles.
+- Onboarding responses.
+- Goals.
+- Milestones.
+- Tasks.
+- Daily activities.
+- Schedules.
+- Wellness records.
+- Focus records.
+- AI reports.
+- Recommendations.
+- Approved plan changes.
+- Coach conversation summaries.
+
+The AI should retrieve relevant historical information when required.
+
+Maintain proper user isolation.
+
+Users must be able to review, export and delete their information.
+
+Do not retain information beyond the configured retention policy.
+
+# PART 19: FIREBASE DATABASE DESIGN
+
+Use Cloud Firestore with the following user-specific structure:
+
+users/{uid}
+
+- profile
+- preferences
+
+users/{uid}/goals/{goalId}
+
+- milestones/{milestoneId}
+- tasks/{taskId}
+
+users/{uid}/activity_logs/{logId}
+
+users/{uid}/wellness_logs/{logId}
+
+users/{uid}/focus_records/{recordId}
+
+users/{uid}/daily_schedules/{scheduleId}
+
+users/{uid}/ai_reports/{reportId}
+
+users/{uid}/ai_recommendations/{recommendationId}
+
+users/{uid}/coach_conversations/{conversationId}
+
+- messages/{messageId}
+
+users/{uid}/notifications/settings
+
+Create appropriate Firestore indexes.
+
+Implement strict user-specific security rules.
+
+All mobile reads and writes must verify the authenticated user's ownership.
+
+All backend operations must use the Firebase Admin SDK only in trusted server-side environments.
+
+# PART 20: LOCAL DATABASE AND OFFLINE FUNCTIONALITY
+
+Use Room as the local source of truth for Android UI presentation.
+
+Create entities:
+
+- UserEntity.
+- GoalEntity.
+- MilestoneEntity.
+- TaskEntity.
+- ActivityLogEntity.
+- WellnessLogEntity.
+- FocusRecordEntity.
+- CoachMessageEntity.
+- ReportEntity.
+
+Common fields:
+
+- id.
+- userId.
+- createdAt.
+- updatedAt.
+- syncState.
+
+Sync states:
+
+- PENDING.
+- SYNCED.
+- FAILED.
+
+Implement:
+
+- Local-first reads.
+- Immediate local writes.
+- Background Firestore synchronisation.
+- WorkManager.
+- Network-aware retry.
+- Exponential backoff.
+- Conflict handling.
+- Sync status indicators.
+
+Use safe conflict resolution, versioning and deletion tombstones where appropriate.
+
+Do not allow offline updates to silently overwrite newer server information.
+
+When network access is unavailable, the user should still be able to view locally stored goals, tasks and activity history.
+
+Clearly indicate when an AI feature requires an internet connection.
+
+# PART 21: SEVEN SPECIALISED AI BACKEND FUNCTIONS
+
+Create seven separate authenticated backend functions.
+
+Use Firebase Cloud Functions Gen 2 callable functions.
+
+Every function must verify authentication before accessing user information.
+
+Use the authenticated UID from the verified request.
+
+Never trust a client-supplied UID.
+
+## Function 1: breakdownGoal
+
+Input:
+
+- goalTitle.
+- description.
+- deadline.
+- relevant user preferences.
+
+Output:
+
+- milestones.
+- weeklyPlan.
+- dailyTasks.
+- suggested timeline.
+
+## Function 2: generateDailyPlan
+
+Input:
+
+- date.
+- availableHours.
+- relevant goal identifiers.
+- user preferences.
+
+Output:
+
+- tasks.
+- titles.
+- descriptions.
+- suggested durations.
+- priorities.
+- related goal identifiers.
+
+## Function 3: analysePerformance
+
+Input:
+
+- analysis period.
+- relevant goal identifiers.
+
+The backend should retrieve authoritative activity records.
+
+Output:
+
+- strengths.
+- improvementAreas.
+- productivityPatterns.
+- recommendations.
+
+## Function 4: coachChat
+
+Input:
+
+- message.
+- conversation ID.
+- relevant conversation history.
+
+The backend should retrieve a compact summary of:
+
+- Current goals.
+- Recent activities.
+- Latest reports.
+- User preferences.
+
+Output:
+
+- personalised reply.
+- relevant recommendations where appropriate.
+
+## Function 5: generateReport
+
+Input:
+
+- analysis period.
+
+Output:
+
+- summary.
+- goalProgress.
+- completionRate.
+- strengths.
+- improvements.
+- nextPlan.
+
+## Function 6: predictProgress
+
+Input:
+
+- goalId.
+
+The backend should retrieve the goal and its associated historical activities.
+
+Output:
+
+- onTrack.
+- estimatedCompletion.
+- confidence.
+- suggestions.
+
+## Function 7: suggestRecovery
+
+Input:
+
+- goalId.
+
+The backend should retrieve missed activities and relevant history.
+
+Output:
+
+- adjustedPlan.
+- explanation.
+- suggested schedule.
+
+All AI functions must:
+
+- Validate inputs.
+- Verify authentication.
+- Retrieve authoritative database records.
+- Limit unnecessary context.
+- Return validated structured JSON.
+- Handle API failures.
+- Handle invalid AI responses.
+- Avoid fabricating records.
+- Respect user approval requirements.
+
+Use structured JSON output or equivalent schema validation.
+
+# PART 22: NOTIFICATIONS AND REMINDERS
+
+Implement Firebase Cloud Messaging where configured.
+
+Support:
+
+- Daily planning reminders.
+- Upcoming task reminders.
+- Goal deadline reminders.
+- Weekly review reminders.
+- Report notifications.
+- User-approved custom reminders.
+
+Allow notification settings to be customised.
+
+Avoid excessive notifications.
+
+Respect Android notification permissions.
+
+# PART 23: SETTINGS AND PERSONALISATION
+
+Create a settings screen containing:
+
+- User profile.
+- Theme selection.
+- Notification preferences.
+- AI preferences.
+- Connected services.
+- Privacy settings.
+- Permission management.
+- Data export.
+- Account deletion.
+- About application.
+- Sign out.
+
+Provide confirmation before destructive actions.
+
+# PART 24: ALL REQUIRED APPLICATION SCREENS
+
+Build the following 20 screens.
+
+AUTHENTICATION:
+
+1. SplashScreen.
+2. WelcomeScreen.
+3. LoginScreen.
+4. SignUpScreen.
+5. ForgotPasswordScreen.
+
+ONBOARDING:
+
+6. OnboardingChatScreen.
+
+MAIN NAVIGATION:
+
+7. HomeScreen.
+8. GoalsScreen.
+9. PlannerScreen.
+10. AICoachScreen.
+11. ReportsScreen.
+
+GOAL MANAGEMENT:
+
+12. GoalDetailScreen.
+13. CreateGoalScreen.
+14. GoalBreakdownReviewScreen.
+
+DETAIL SCREENS:
+
+15. TaskDetailScreen.
+16. ReportDetailScreen.
+17. ProfileScreen.
+
+ADDITIONAL MODULES:
+
+18. WellnessScreen.
+19. FocusScreen.
+20. SettingsScreen.
+
+Every screen must have functional navigation.
+
+Every visible button must perform its intended action.
+
+Do not leave important screens as static placeholders.
+
+# PART 25: HOME DASHBOARD REQUIREMENTS
+
+The home screen is the most important screen for the everyday user experience.
+
+Display:
+
+- Personalised greeting.
+- Current date.
+- Daily completion percentage.
+- Completed task count.
+- Pending task count.
+- Active goals.
+- Upcoming milestones.
+- Today's action plan.
+- Weekly performance.
+- AI-generated daily insight.
+- Quick activity logging.
+- Quick goal creation.
+- AI coach shortcut.
+
+Use an attractive dashboard layout.
+
+Make the most important information visible without excessive scrolling.
+
+Allow users to quickly mark tasks as completed.
+
+Update progress immediately from actual saved records.
+
+# PART 26: SECURITY, PRIVACY AND RESPONSIBLE AI
+
+Implement strong privacy and security practices.
+
+Requirements:
+
+- Firebase Authentication.
+- Firestore security rules.
+- Server-side API key protection.
+- Authenticated backend calls.
+- User-specific database access.
+- Input validation.
+- Secure session handling.
+- Safe error handling.
+- Account deletion.
+- Personal data export.
+- Consent-based integrations.
+
+Do not collect unnecessary personal information.
+
+Do not share user information between accounts.
+
+Do not provide medical diagnoses or guaranteed financial outcomes.
+
+For younger users, provide age-appropriate general development and wellness guidance.
+
+Do not encourage excessive exercise, restrictive nutrition practices or unhealthy productivity pressure.
+
+Make data collection and permissions transparent.
+
+# PART 27: DEVELOPMENT STAGES
+
+Build the application in the following ten stages.
+
+Do not attempt to implement every complex feature simultaneously.
+
+## STAGE 1: FOUNDATION
+
+Create:
+
+- Android project.
+- Gradle configuration.
+- Kotlin setup.
+- Compose theme.
+- Material Design 3.
+- Hilt configuration.
+- Navigation.
+- Splash screen.
+- Welcome screen.
+- Authentication screens.
+- Firebase Authentication integration.
+
+Verify that the project builds.
+
+## STAGE 2: ONBOARDING AND DASHBOARD
+
+Create:
+
+- Onboarding conversation interface.
+- User profile.
+- Home dashboard.
+- Bottom navigation.
+- Reusable UI components.
+- Dashboard progress cards.
+
+Use clearly labelled sample data only for initial design previews.
+
+## STAGE 3: GOALS AND DATABASE
+
+Create:
+
+- Room database.
+- Goal entities.
+- Milestone entities.
+- Task entities.
+- DAOs.
+- Repository layer.
+- Goal creation.
+- Goal editing.
+- Goal deletion.
+- Goal detail screens.
+- Firestore integration.
+- WorkManager synchronisation.
+
+Verify that records persist correctly.
+
+## STAGE 4: BACKEND FOUNDATION
+
+Generate the complete backend project separately.
+
+Create:
+
+- Firebase configuration.
+- Node.js package configuration.
+- Firebase Cloud Functions.
+- Secret Manager configuration.
+- Firestore security rules.
+- Input validators.
+- Gemini service.
+- Error-handling utilities.
+- Backend setup documentation.
+
+Provide deployment commands.
+
+Do not claim backend deployment is complete until it has actually been performed.
+
+## STAGE 5: AI GOAL BREAKDOWN
+
+Implement:
+
+- Gemini connection.
+- Goal breakdown function.
+- Structured AI output.
+- Milestone generation.
+- Daily task generation.
+- Review screen.
+- User approval.
+- Database persistence.
+
+## STAGE 6: DAILY PLANNER
+
+Implement:
+
+- Daily schedules.
+- Task management.
+- Completion tracking.
+- Skip and reschedule actions.
+- Daily progress calculation.
+- Weekly calendar.
+- Historical task records.
+
+## STAGE 7: AI PERSONAL COACH
+
+Implement:
+
+- Chat interface.
+- Backend connection.
+- Conversation storage.
+- User-specific historical context.
+- Context summarisation.
+- AI response loading states.
+- Error handling.
+
+## STAGE 8: ANALYTICS AND REPORTS
+
+Implement:
+
+- Performance analysis.
+- Seven-day reports.
+- Ten-day reports.
+- Thirty-day reports.
+- Goal progress charts.
+- Activity charts.
+- Historical reports.
+- AI recommendations.
+
+Use real saved information.
+
+## STAGE 9: WELLNESS AND FOCUS
+
+Implement:
+
+- Wellness records.
+- Activity records.
+- Nutrition logs.
+- Sleep records.
+- Focus sessions.
+- Screen-time information where supported.
+- Optional reminders.
+- Notification integration.
+
+## STAGE 10: ADVANCED FEATURES AND RELEASE
+
+Implement:
+
+- Recovery suggestions.
+- Goal progress estimation.
+- Long-term history.
+- Security checks.
+- Offline synchronisation improvements.
+- Error handling.
+- Performance optimisation.
+- Accessibility.
+- Release configuration.
+- Final application testing.
+
+# PART 28: TESTING REQUIREMENTS
+
+Test every important workflow.
+
+AUTHENTICATION TESTING:
+
+- Registration.
+- Login.
+- Logout.
+- Password recovery.
+- Session restoration.
+
+GOAL TESTING:
+
+- Create goal.
+- Edit goal.
+- Delete goal.
+- Pause goal.
+- Resume goal.
+- Complete goal.
+
+TASK TESTING:
+
+- Create task.
+- Complete task.
+- Skip task.
+- Reschedule task.
+- Verify completion percentage.
+
+DATABASE TESTING:
+
+- Save records.
+- Read records.
+- Update records.
+- Delete records.
+- Verify user isolation.
+- Test offline behaviour.
+- Test background synchronisation.
+
+AI TESTING:
+
+- Goal breakdown.
+- Daily planning.
+- Historical analysis.
+- Coach conversations.
+- Report generation.
+- Recovery suggestions.
+- Progress predictions.
+
+UI TESTING:
+
+- Navigation.
+- Buttons.
+- Input validation.
+- Empty states.
+- Loading states.
+- Error states.
+- Light theme.
+- Dark theme.
+
+Fix identified errors before declaring a stage complete.
+
+# PART 29: INTEGRATION STATUS
+
+For every external integration, maintain an explicit status:
+
+NOT_CONFIGURED:
+Credentials or project configuration are missing.
+
+CONFIGURED:
+Credentials are added but the integration has not been verified.
+
+ACTIVE:
+The integration has been tested and confirmed working.
+
+Display appropriate status information.
+
+Never pretend that Firebase, Gemini, authentication, notifications or backend services are active without testing.
+
+# PART 30: FINAL DELIVERY REQUIREMENTS
+
+Generate and maintain:
+
+1. Complete Android Studio project.
+2. Complete Kotlin source code.
+3. All 20 application screens.
+4. All reusable UI components.
+5. Complete navigation.
+6. Room database.
+7. Firebase integration.
+8. Complete backend source code.
+9. Seven AI functions.
+10. Firestore security rules.
+11. Firebase configuration instructions.
+12. Backend deployment instructions.
+13. API documentation.
+14. Database documentation.
+15. Testing documentation.
+16. Build and release instructions.
+
+Do not use incomplete placeholder implementations for core features.
+
+Do not truncate generated files.
+
+Do not claim a feature is working when it has only been designed.
+
+Do not delete existing functionality when implementing new features.
+
+Maintain consistent architecture and naming conventions.
+
+If a feature cannot be fully implemented in the Google AI Studio Android environment, generate its required interface and clearly document the external implementation and deployment steps.
+
+# FINAL EXECUTION COMMAND
+
+Begin creating LifePath AI from a completely new project.
+
+First, establish the application architecture and generate the complete Android project foundation.
+
+Then build and verify the application through the ten development stages.
+
+Prioritise:
+
+1. Functional implementation.
+2. User-friendly design.
+3. Reliable data storage.
+4. Secure AI integration.
+5. Accurate historical analysis.
+6. Smooth performance.
+7. Maintainable architecture.
+
+The result must be a real, extensible Android application that helps people convert ambitions into achievable goals, track their activities, understand their progress and receive continuous personalised AI guidance.
+
+Do not stop after creating the dashboard.
+
+Do not stop after generating the UI.
+
+Continue implementing the application according to the development stages.
+
+**Build LifePath AI — Your Personal AI Development Coach.**
