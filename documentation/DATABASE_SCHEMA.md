@@ -12,6 +12,7 @@ All records live strictly under `/users/{userId}` and are enforced by `firestore
 7. `/users/{userId}/focus_records/{recordId}` — `FocusRecord` (goalId, recordType, title, dateEpochDay, durationMinutes, notes, createdAt, updatedAt)
 8. `/users/{userId}/ai_reports/{reportId}` — `AiReport` (periodDays, title, summary, completionRate, completedCount, pendingCount, skippedCount, totalFocusMinutes, strengths[], improvements[], obstacles[], recommendations[], nextPeriodPlan, createdAt, updatedAt)
 9. `/users/{userId}/coach_messages/{messageId}` — `CoachMessage` (conversationId, sender, content, createdAt, updatedAt)
+10. `/users/{userId}/outdoor_activities/{activityId}` — `OutdoorActivity` (recordKind: `GPS_OUTDOOR | EXTRACURRICULAR`, activityType, customTypeName, extracurricularCategory, title, description, locationLabel, dateEpochDay, startTimeMillis, endTimeMillis, durationSeconds, distanceMeters, avgSpeedKmh, avgPaceMinPerKm, routePointsJson, attendanceStatus, completionStatus, linkedGoalId, notes, createdAt, updatedAt)
 
-## Room Local Database (`LifePathDatabase`)
-Mirrors all 9 entities with a `syncState` column (`PENDING`, `SYNCED`, `FAILED`) enabling offline-first writes and transparent cloud synchronization.
+## Room Local Database (`LifePathDatabase` v2)
+Mirrors all 10 entities with a `syncState` column (`PENDING`, `SYNCED`, `FAILED`) enabling offline-first writes and transparent WorkManager cloud synchronization.

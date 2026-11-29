@@ -406,3 +406,172 @@ data class IntegrationStatusItem(
     val description: String,
     val status: IntegrationState
 )
+
+enum class CoachModelMode(val label: String, val modelName: String) {
+    BALANCED("Balanced", "gemini-3.8-flash"),
+    FAST("Fast", "gemini-3.5-flash-lite"),
+    DEEP("Deep Coach", "gemini-4-argon")
+}
+
+data class GroundedSource(
+    val title: String,
+    val uri: String
+)
+
+data class CoachChatChunk(
+    val text: String,
+    val sources: List<GroundedSource> = emptyList(),
+    val searchQueries: List<String> = emptyList()
+)
+
+sealed interface LiveVoiceState {
+    data object Idle : LiveVoiceState
+    data object Connecting : LiveVoiceState
+    data object Active : LiveVoiceState
+    data class Error(val message: String) : LiveVoiceState
+}
+
+data class FocusSpot(
+    val id: String,
+    val name: String,
+    val category: String,
+    val latitude: Double,
+    val longitude: Double,
+    val notes: String = ""
+)
+
+// --- OUTDOOR ACTIVITY & EXTRACURRICULAR MODELS ---
+
+enum class OutdoorRecordKind(val label: String) {
+    GPS_OUTDOOR("GPS Tracked"),
+    EXTRACURRICULAR("Extracurricular");
+
+    companion object {
+        fun fromName(raw: String?): OutdoorRecordKind =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: GPS_OUTDOOR
+    }
+}
+
+enum class OutdoorActivityType(val label: String, val supportsPace: Boolean) {
+    RUNNING("Running", true),
+    WALKING("Walking", true),
+    CYCLING("Cycling", false),
+    HIKING("Hiking", true),
+    OTHER_OUTDOOR("Other Outdoor", false);
+
+    companion object {
+        fun fromName(raw: String?): OutdoorActivityType =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) || it.label.equals(raw, ignoreCase = true) }
+                ?: OTHER_OUTDOOR
+    }
+}
+
+enum class ExtracurricularCategory(val label: String) {
+    SPORTS_PRACTICE("Sports Practice"),
+    COMPETITION("Competition"),
+    OUTDOOR_EVENT("Outdoor Event"),
+    EDUCATIONAL("Educational Activity"),
+    VOLUNTEERING("Volunteering"),
+    WORKSHOP("Workshop"),
+    PERSONAL_DEVELOPMENT("Personal Development");
+
+    companion object {
+        fun fromName(raw: String?): ExtracurricularCategory? =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) || it.label.equals(raw, ignoreCase = true) }
+    }
+}
+
+enum class AttendanceStatus(val label: String) {
+    ATTENDED("Attended"),
+    PARTIAL("Partial"),
+    MISSED("Missed"),
+    SCHEDULED("Scheduled");
+
+    companion object {
+        fun fromName(raw: String?): AttendanceStatus =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: ATTENDED
+    }
+}
+
+enum class OutdoorCompletionStatus(val label: String) {
+    COMPLETED("Completed"),
+    PAUSED("Paused"),
+    CANCELLED("Cancelled");
+
+    companion object {
+        fun fromName(raw: String?): OutdoorCompletionStatus =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: COMPLETED
+    }
+}
+
+data class RoutePoint(
+    val lat: Double,
+    val lng: Double,
+    val timestampMillis: Long,
+    val accuracyMeters: Float = 10f
+)
+
+data class OutdoorActivityRecord(
+    val id: String,
+    val userId: String,
+    val recordKind: OutdoorRecordKind = OutdoorRecordKind.GPS_OUTDOOR,
+    val activityType: OutdoorActivityType = OutdoorActivityType.RUNNING,
+    val customTypeName: String = "",
+    val title: String = "",
+    val extracurricularCategory: ExtracurricularCategory? = null,
+    val startTimeMillis: Long = System.currentTimeMillis(),
+    val endTimeMillis: Long = System.currentTimeMillis(),
+    val dateEpochDay: Long = LocalDate.now().toEpochDay(),
+    val durationSeconds: Long = 0L,
+    val distanceMeters: Double = 0.0,
+    val avgSpeedKmh: Double = 0.0,
+    val avgPaceMinPerKm: Double = 0.0,
+    val routePoints: List<RoutePoint> = emptyList(),
+    val locationLabel: String = "",
+    val description: String = "",
+    val attendanceStatus: AttendanceStatus = AttendanceStatus.ATTENDED,
+    val notes: String = "",
+    val completionStatus: OutdoorCompletionStatus = OutdoorCompletionStatus.COMPLETED,
+    val linkedGoalId: String? = null,
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val updatedAtMillis: Long = System.currentTimeMillis(),
+    val syncState: SyncState = SyncState.PENDING
+) {
+    fun displayTypeLabel(): String = when (recordKind) {
+        OutdoorRecordKind.GPS_OUTDOOR -> {
+            if (activityType == OutdoorActivityType.OTHER_OUTDOOR && customTypeName.isNotBlank()) {
+                customTypeName
+            } else {
+                activityType.label
+            }
+        }
+        OutdoorRecordKind.EXTRACURRICULAR -> extracurricularCategory?.label ?: "Extracurricular"
+    }
+
+    fun displayTitle(): String = title.ifBlank { displayTypeLabel() }
+}
+
+data class NearbyPlaceItem(
+    val id: String,
+    val name: String,
+    val category: String,
+    val address: String,
+    val lat: Double,
+    val lng: Double
+)
+
+data class OutdoorAiAnalysisResult(
+    val hasSufficientData: Boolean,
+    val totalSessions: Int,
+    val gpsSessionsCount: Int,
+    val extracurricularCount: Int,
+    val totalDistanceKm: Double,
+    val totalDurationMinutes: Int,
+    val summary: String,
+    val strengths: List<String>,
+    val paceAndConsistencyTrends: List<String>,
+    val participationPatterns: List<String>,
+    val recommendations: List<String>
+)
+
+

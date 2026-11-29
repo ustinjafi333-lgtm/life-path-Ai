@@ -17,6 +17,13 @@ import com.example.domain.model.PreferredTimeOfDay
 import com.example.domain.model.Priority
 import com.example.domain.model.SyncState
 import com.example.domain.model.TaskStatus
+import com.example.domain.analytics.OutdoorMetricsEngine
+import com.example.domain.model.AttendanceStatus
+import com.example.domain.model.ExtracurricularCategory
+import com.example.domain.model.OutdoorActivityRecord
+import com.example.domain.model.OutdoorActivityType
+import com.example.domain.model.OutdoorCompletionStatus
+import com.example.domain.model.OutdoorRecordKind
 import com.example.domain.model.UserProfile
 import com.example.domain.model.WellnessLog
 import com.example.domain.model.WellnessLogType
@@ -673,6 +680,98 @@ class FirestoreDataSource(
         }
     }
 
+    // --- OUTDOOR & EXTRACURRICULAR ACTIVITIES ---
+
+    suspend fun fetchOutdoorActivities(userId: String): Result<List<OutdoorActivityRecord>> {
+        val path = "users/$userId/outdoor_activities"
+        return try {
+            val uid = requireUserId(userId)
+            val snaps = userDoc(uid).collection("outdoor_activities").get().await()
+            val list = snaps.documents.map { doc ->
+                OutdoorActivityRecord(
+                    id = doc.id,
+                    userId = uid,
+                    recordKind = OutdoorRecordKind.fromName(doc.getString("recordKind")),
+                    activityType = OutdoorActivityType.fromName(doc.getString("activityType")),
+                    customTypeName = doc.getString("customTypeName") ?: "",
+                    title = doc.getString("title") ?: "Outdoor Activity",
+                    extracurricularCategory = ExtracurricularCategory.fromName(doc.getString("extracurricularCategory")),
+                    startTimeMillis = doc.getLong("startTimeMillis") ?: 0L,
+                    endTimeMillis = doc.getLong("endTimeMillis") ?: 0L,
+                    dateEpochDay = doc.getLong("dateEpochDay") ?: 0L,
+                    durationSeconds = (doc.getLong("durationSeconds") ?: 0L).coerceIn(0L, 172_800L),
+                    distanceMeters = ((doc.get("distanceMeters") as? Number)?.toDouble() ?: 0.0).coerceIn(0.0, 1_000_000.0),
+                    avgSpeedKmh = ((doc.get("avgSpeedKmh") as? Number)?.toDouble() ?: 0.0).coerceIn(0.0, 200.0),
+                    avgPaceMinPerKm = ((doc.get("avgPaceMinPerKm") as? Number)?.toDouble() ?: 0.0).coerceIn(0.0, 120.0),
+                    routePoints = OutdoorMetricsEngine.deserializeRoutePoints(doc.getString("routePointsJson") ?: "[]"),
+                    locationLabel = doc.getString("locationLabel") ?: "",
+                    description = doc.getString("description") ?: "",
+                    attendanceStatus = AttendanceStatus.fromName(doc.getString("attendanceStatus")),
+                    notes = doc.getString("notes") ?: "",
+                    completionStatus = OutdoorCompletionStatus.fromName(doc.getString("completionStatus")),
+                    linkedGoalId = doc.getString("linkedGoalId"),
+                    createdAtMillis = doc.estimateMillis("createdAt"),
+                    updatedAtMillis = doc.estimateMillis("updatedAt"),
+                    syncState = SyncState.SYNCED
+                )
+            }
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun upsertOutdoorActivity(o: OutdoorActivityRecord): Result<Unit> {
+        val path = "users/${o.userId}/outdoor_activities/${o.id}"
+        return try {
+            val uid = requireUserId(o.userId)
+            val docRef = userDoc(uid).collection("outdoor_activities").document(o.id)
+            val exists = docRef.get().await().exists()
+            val routeJson = OutdoorMetricsEngine.serializeRoutePoints(o.routePoints).take(60_000)
+            val mutable = buildMap<String, Any> {
+                put("recordKind", o.recordKind.name)
+                put("activityType", o.activityType.name)
+                put("customTypeName", o.customTypeName.trim().take(80))
+                put("title", o.displayTitle().trim().ifBlank { "Outdoor Activity" }.take(140))
+                o.extracurricularCategory?.let { put("extracurricularCategory", it.name) }
+                put("startTimeMillis", o.startTimeMillis.coerceAtLeast(0L))
+                put("endTimeMillis", o.endTimeMillis.coerceAtLeast(0L))
+                put("dateEpochDay", o.dateEpochDay)
+                put("durationSeconds", o.durationSeconds.coerceIn(0L, 172_800L))
+                put("distanceMeters", o.distanceMeters.coerceIn(0.0, 1_000_000.0))
+                put("avgSpeedKmh", o.avgSpeedKmh.coerceIn(0.0, 200.0))
+                put("avgPaceMinPerKm", o.avgPaceMinPerKm.coerceIn(0.0, 120.0))
+                put("routePointsJson", routeJson)
+                put("locationLabel", o.locationLabel.trim().take(160))
+                put("description", o.description.trim().take(800))
+                put("attendanceStatus", o.attendanceStatus.name)
+                put("notes", o.notes.trim().take(1000))
+                put("completionStatus", o.completionStatus.name)
+                o.linkedGoalId?.takeIf { it.isNotBlank() }?.let { put("linkedGoalId", it.take(128)) }
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            if (exists) {
+                docRef.update(mutable).await()
+            } else {
+                docRef.set(
+                    mutable + mapOf(
+                        "userId" to uid,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun deleteCollection(userId: String, collection: String): Result<Unit> {
         val path = "users/$userId/$collection"
         return try {
@@ -691,7 +790,8 @@ class FirestoreDataSource(
     suspend fun deleteAllUserData(userId: String): Result<Unit> {
         val collections = listOf(
             "goals", "milestones", "tasks", "activity_logs",
-            "wellness_logs", "focus_records", "ai_reports", "coach_messages"
+            "wellness_logs", "focus_records", "ai_reports", "coach_messages",
+            "outdoor_activities"
         )
         return try {
             val uid = requireUserId(userId)

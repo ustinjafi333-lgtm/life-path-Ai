@@ -250,6 +250,36 @@ interface ReportDao {
     suspend fun clearAllForUser(userId: String)
 }
 
+@Dao
+interface OutdoorActivityDao {
+    @Query("SELECT * FROM outdoor_activities WHERE userId = :userId AND deleted = 0 ORDER BY startTimeMillis DESC, createdAt DESC")
+    fun observeAll(userId: String): Flow<List<OutdoorActivityEntity>>
+
+    @Query("SELECT * FROM outdoor_activities WHERE userId = :userId AND deleted = 0 ORDER BY startTimeMillis DESC")
+    suspend fun getAll(userId: String): List<OutdoorActivityEntity>
+
+    @Query("SELECT * FROM outdoor_activities WHERE userId = :userId AND id = :id LIMIT 1")
+    suspend fun getById(userId: String, id: String): OutdoorActivityEntity?
+
+    @Query("SELECT * FROM outdoor_activities WHERE userId = :userId AND syncState != 'SYNCED'")
+    suspend fun getPendingSync(userId: String): List<OutdoorActivityEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: OutdoorActivityEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<OutdoorActivityEntity>)
+
+    @Query("UPDATE outdoor_activities SET deleted = 1, syncState = 'PENDING', updatedAt = :updatedAt WHERE userId = :userId AND id = :id")
+    suspend fun markDeleted(userId: String, id: String, updatedAt: Long)
+
+    @Query("DELETE FROM outdoor_activities WHERE userId = :userId AND id = :id")
+    suspend fun hardDelete(userId: String, id: String)
+
+    @Query("DELETE FROM outdoor_activities WHERE userId = :userId")
+    suspend fun clearAllForUser(userId: String)
+}
+
 @Database(
     entities = [
         UserEntity::class,
@@ -260,9 +290,10 @@ interface ReportDao {
         WellnessLogEntity::class,
         FocusRecordEntity::class,
         CoachMessageEntity::class,
-        ReportEntity::class
+        ReportEntity::class,
+        OutdoorActivityEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class LifePathDatabase : RoomDatabase() {
@@ -275,6 +306,7 @@ abstract class LifePathDatabase : RoomDatabase() {
     abstract fun focusRecordDao(): FocusRecordDao
     abstract fun coachMessageDao(): CoachMessageDao
     abstract fun reportDao(): ReportDao
+    abstract fun outdoorActivityDao(): OutdoorActivityDao
 
     companion object {
         @Volatile

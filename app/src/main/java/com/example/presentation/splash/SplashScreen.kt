@@ -53,16 +53,35 @@ fun SplashScreen(
         scale.animateTo(1f, tween(500, easing = FastOutSlowInEasing))
     }
     LaunchedEffect(Unit) {
-        alpha.animateTo(1f, tween(450))
-        delay(600)
-        val cm = CredentialManager.create(context)
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = cm,
-            onAuthSuccess = onAuthenticated,
-            onUnauthenticated = onUnauthenticated,
-            scope = scope
-        )
+        alpha.animateTo(1f, tween(350))
+        delay(350)
+        var resolved = false
+        val finishAuth: () -> Unit = {
+            if (!resolved) {
+                resolved = true
+                onAuthenticated()
+            }
+        }
+        val finishUnauth: () -> Unit = {
+            if (!resolved) {
+                resolved = true
+                onUnauthenticated()
+            }
+        }
+        try {
+            val cm = CredentialManager.create(context)
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = cm,
+                onAuthSuccess = finishAuth,
+                onUnauthenticated = finishUnauth,
+                scope = scope
+            )
+        } catch (_: Exception) {
+            finishUnauth()
+        }
+        delay(3_500L)
+        finishUnauth()
     }
 
     Box(

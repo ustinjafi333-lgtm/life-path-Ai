@@ -17,11 +17,14 @@ import com.example.data.local.MilestoneEntity
 import com.example.data.local.PreferencesManager
 import com.example.data.local.ReportEntity
 import com.example.data.local.TaskEntity
+import com.example.data.local.OutdoorActivityEntity
 import com.example.data.local.UserEntity
 import com.example.data.local.WellnessLogEntity
 import com.example.data.remote.FirestoreDataSource
+import com.example.domain.analytics.OutdoorMetricsEngine
 import com.example.domain.analytics.PerformanceAnalyticsEngine
 import com.example.domain.model.ActivityLog
+import com.example.domain.model.OutdoorActivityRecord
 import com.example.domain.model.ActivityStatus
 import com.example.domain.model.AiReport
 import com.example.domain.model.CoachMessage
@@ -43,6 +46,7 @@ import com.example.domain.model.WellnessLog
 import com.example.workers.SyncWorker
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -102,11 +106,16 @@ class LifePathRepository(
     fun observeReport(userId: String, reportId: String): Flow<AiReport?> =
         db.reportDao().observeReport(userId, reportId).map { it?.toDomain() }
 
+    fun observeOutdoorActivities(userId: String): Flow<List<OutdoorActivityRecord>> =
+        db.outdoorActivityDao().observeAll(userId).map { list -> list.map { it.toDomain() } }
+
     // --- USER PROFILE & ONBOARDING ---
 
     suspend fun ensureUserProfile(userId: String, displayName: String, email: String): UserProfile {
         val local = db.userDao().getUser(userId)?.toDomain()
-        val remoteResult = remote.fetchUserProfile(userId).getOrNull()
+        val remoteResult = withTimeoutOrNull(3_500L) {
+            remote.fetchUserProfile(userId).getOrNull()
+        }
         val resolved = when {
             remoteResult != null && (local == null || remoteResult.updatedAtMillis >= local.updatedAtMillis) -> remoteResult
             local != null -> local
@@ -119,8 +128,10 @@ class LifePathRepository(
         }
         db.userDao().upsert(UserEntity.fromDomain(resolved))
         if (remoteResult == null) {
-            val res = remote.upsertUserProfile(resolved)
-            if (res.isSuccess) {
+            val res = withTimeoutOrNull(3_500L) {
+                remote.upsertUserProfile(resolved)
+            }
+            if (res?.isSuccess == true) {
                 db.userDao().upsert(UserEntity.fromDomain(resolved.copy(syncState = SyncState.SYNCED)))
             } else {
                 scheduleBackgroundSync(userId)
@@ -508,6 +519,33 @@ class LifePathRepository(
         remote.deleteDoc(userId, "ai_reports", reportId)
     }
 
+    // --- OUTDOOR & EXTRACURRICULAR ACTIVITIES ---
+
+    suspend fun saveOutdoorActivity(record: OutdoorActivityRecord): OutdoorActivityRecord {
+        val now = System.currentTimeMillis()
+        val item = record.copy(
+            id = record.id.ifBlank { newId("out") },
+            updatedAtMillis = now,
+            syncState = SyncState.PENDING
+        )
+        db.outdoorActivityDao().upsert(OutdoorActivityEntity.fromDomain(item))
+        if (remote.upsertOutdoorActivity(item).isSuccess) {
+            db.outdoorActivityDao().upsert(OutdoorActivityEntity.fromDomain(item.copy(syncState = SyncState.SYNCED)))
+        } else {
+            scheduleBackgroundSync(item.userId)
+        }
+        return item
+    }
+
+    suspend fun deleteOutdoorActivity(userId: String, activityId: String) {
+        db.outdoorActivityDao().markDeleted(userId, activityId, System.currentTimeMillis())
+        if (remote.deleteDoc(userId, "outdoor_activities", activityId).isSuccess) {
+            db.outdoorActivityDao().hardDelete(userId, activityId)
+        } else {
+            scheduleBackgroundSync(userId)
+        }
+    }
+
     // --- GOAL COMPLETION RECALCULATION ---
 
     private suspend fun recalculateGoalCompletion(userId: String, goalId: String) {
@@ -540,10 +578,12 @@ class LifePathRepository(
         val focus = db.focusRecordDao().getRecords(userId).map { it.toDomain() }
         val wellness = db.wellnessLogDao().getLogs(userId).map { it.toDomain() }
         val reports = db.reportDao().getReports(userId).map { it.toDomain() }
+        val outdoor = db.outdoorActivityDao().getAll(userId).map { it.toDomain() }
 
         val today = LocalDate.now().toEpochDay()
         val todayTasks = tasks.filter { it.scheduledDateEpochDay == today }
         val weekMetrics = PerformanceAnalyticsEngine.computePeriodMetrics(tasks, activities, focus, 7, today)
+        val outdoorWeek = OutdoorMetricsEngine.computePeriodSummary(outdoor, 7, today)
 
         return buildString {
             appendLine("Date: ${LocalDate.now()}")
@@ -560,6 +600,12 @@ class LifePathRepository(
                 "${it.title} (${it.status.label}, ${it.plannedMinutes}m)"
             })
             appendLine("Last 7 Days Measured: ${weekMetrics.completedCount}/${weekMetrics.totalPlanned} completed (${weekMetrics.completionRate}%), ${weekMetrics.skippedCount} skipped, ${weekMetrics.totalFocusMinutes}m focus, ${weekMetrics.totalDistractionMinutes}m distractions.")
+            if (outdoor.isNotEmpty()) {
+                appendLine(
+                    "Outdoor & Extracurricular (Last 7d): ${outdoorWeek.totalSessions} sessions (${outdoorWeek.gpsSessionsCount} GPS, ${outdoorWeek.extracurricularCount} extracurricular), " +
+                        "${OutdoorMetricsEngine.formatDistanceKm(outdoorWeek.totalDistanceMeters)} GPS est., ${outdoorWeek.totalDurationSeconds / 60}m total."
+                )
+            }
             if (wellness.isNotEmpty()) {
                 val recentW = wellness.take(5).joinToString { "${it.logType.label}: ${it.valueAmount} ${it.unit}" }
                 appendLine("Recent Wellness Logs: $recentW")
@@ -653,6 +699,15 @@ class LifePathRepository(
                     db.reportDao().upsert(r.copy(syncState = SyncState.SYNCED.name))
                 }
             }
+            db.outdoorActivityDao().getPendingSync(userId).forEach { o ->
+                if (o.deleted) {
+                    if (remote.deleteDoc(userId, "outdoor_activities", o.id).isSuccess) {
+                        db.outdoorActivityDao().hardDelete(userId, o.id)
+                    }
+                } else if (remote.upsertOutdoorActivity(o.toDomain()).isSuccess) {
+                    db.outdoorActivityDao().upsert(o.copy(syncState = SyncState.SYNCED.name))
+                }
+            }
 
             // 2. Pull remote collections and merge non-destructively (server wins if newer or local is synced)
             remote.fetchUserProfile(userId).getOrNull()?.let { srv ->
@@ -690,6 +745,12 @@ class LifePathRepository(
             }
             remote.fetchReports(userId).getOrNull()?.let { list ->
                 if (list.isNotEmpty()) db.reportDao().upsertAll(list.map { ReportEntity.fromDomain(it) })
+            }
+            remote.fetchOutdoorActivities(userId).getOrNull()?.forEach { srv ->
+                val local = db.outdoorActivityDao().getById(userId, srv.id)
+                if (local == null || (!local.deleted && (local.syncState == SyncState.SYNCED.name || srv.updatedAtMillis >= local.updatedAt))) {
+                    db.outdoorActivityDao().upsert(OutdoorActivityEntity.fromDomain(srv))
+                }
             }
 
             preferences.setLastSyncMillis(System.currentTimeMillis())
@@ -753,6 +814,18 @@ class LifePathRepository(
             })
         }
         root.put("focusRecords", focusArr)
+        val outdoorArr = JSONArray()
+        db.outdoorActivityDao().getAll(userId).forEach { o ->
+            outdoorArr.put(JSONObject().apply {
+                put("recordKind", o.recordKind)
+                put("activityType", o.activityType)
+                put("title", o.title)
+                put("durationSeconds", o.durationSeconds)
+                put("distanceMeters", o.distanceMeters)
+                put("locationLabel", o.locationLabel)
+            })
+        }
+        root.put("outdoorActivities", outdoorArr)
         return root.toString(2)
     }
 
@@ -765,6 +838,7 @@ class LifePathRepository(
         db.focusRecordDao().clearAllForUser(userId)
         db.coachMessageDao().clearAllForUser(userId)
         db.reportDao().clearAllForUser(userId)
+        db.outdoorActivityDao().clearAllForUser(userId)
         db.userDao().deleteUser(userId)
         return remote.deleteAllUserData(userId)
     }

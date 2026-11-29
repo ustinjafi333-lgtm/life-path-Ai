@@ -15,22 +15,26 @@ import com.google.firebase.firestore.FirebaseFirestore
  */
 class AppContainer private constructor(appContext: Context) {
 
-    val database: LifePathDatabase = LifePathDatabase.getInstance(appContext)
     val preferences: PreferencesManager = PreferencesManager(appContext)
+    val database: LifePathDatabase by lazy { LifePathDatabase.getInstance(appContext) }
 
     // CRITICAL: Always initialize with named enterprise database ID from firebase_applet_config.xml
-    val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(
-        appContext.getString(R.string.firestore_database_id)
-    )
+    val firestore: FirebaseFirestore by lazy {
+        FirebaseFirestore.getInstance(
+            appContext.getString(R.string.firestore_database_id)
+        )
+    }
 
-    val firestoreDataSource: FirestoreDataSource = FirestoreDataSource(firestore)
-    val aiService: FirebaseAiService = FirebaseAiService()
-    val repository: LifePathRepository = LifePathRepository(
-        context = appContext,
-        db = database,
-        remote = firestoreDataSource,
-        preferences = preferences
-    )
+    val firestoreDataSource: FirestoreDataSource by lazy { FirestoreDataSource(firestore) }
+    val aiService: FirebaseAiService by lazy { FirebaseAiService() }
+    val repository: LifePathRepository by lazy {
+        LifePathRepository(
+            context = appContext,
+            db = database,
+            remote = firestoreDataSource,
+            preferences = preferences
+        )
+    }
 
     companion object {
         @Volatile

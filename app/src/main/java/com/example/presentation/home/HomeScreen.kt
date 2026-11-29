@@ -20,12 +20,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
@@ -62,6 +65,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.domain.analytics.OutdoorMetricsEngine
 import com.example.domain.analytics.PerformanceAnalyticsEngine
 import com.example.domain.model.DailyTask
 import com.example.domain.model.Goal
@@ -97,6 +101,9 @@ fun HomeScreen(
     onNavigateToCoach: () -> Unit,
     onNavigateToWellness: () -> Unit,
     onNavigateToFocus: () -> Unit,
+    onNavigateToFocusMap: () -> Unit,
+    onNavigateToOutdoor: () -> Unit,
+    onNavigateToExtracurricular: () -> Unit,
     onNavigateToProfile: () -> Unit,
     onNavigateToSettings: () -> Unit
 ) {
@@ -106,6 +113,8 @@ fun HomeScreen(
     val tasks by viewModel.tasks.collectAsStateWithLifecycle()
     val activityLogs by viewModel.activityLogs.collectAsStateWithLifecycle()
     val focusRecords by viewModel.focusRecords.collectAsStateWithLifecycle()
+    val outdoorRecords by viewModel.outdoorActivities.collectAsStateWithLifecycle()
+    val trackingState by viewModel.outdoorTrackingState.collectAsStateWithLifecycle()
     val insightState by viewModel.dailyInsightState.collectAsStateWithLifecycle()
 
     var showQuickLogDialog by remember { mutableStateOf(false) }
@@ -124,6 +133,9 @@ fun HomeScreen(
     }
     val weekMetrics = remember(tasks, activityLogs, focusRecords, todayEpoch) {
         PerformanceAnalyticsEngine.computePeriodMetrics(tasks, activityLogs, focusRecords, 7, todayEpoch)
+    }
+    val outdoorWeekSummary = remember(outdoorRecords, todayEpoch) {
+        OutdoorMetricsEngine.computePeriodSummary(outdoorRecords, 7, todayEpoch)
     }
 
     val greeting = remember {
@@ -242,6 +254,24 @@ fun HomeScreen(
                 }
                 item {
                     QuickActionPill(
+                        label = "Outdoor GPS",
+                        icon = Icons.AutoMirrored.Rounded.DirectionsRun,
+                        tint = LocalLifePathColors.current.success,
+                        tag = "home_quick_outdoor",
+                        onClick = onNavigateToOutdoor
+                    )
+                }
+                item {
+                    QuickActionPill(
+                        label = "Extracurricular",
+                        icon = Icons.Rounded.EventNote,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        tag = "home_quick_extracurricular",
+                        onClick = onNavigateToExtracurricular
+                    )
+                }
+                item {
+                    QuickActionPill(
                         label = "AI Coach",
                         icon = Icons.Rounded.AutoAwesome,
                         tint = MaterialTheme.colorScheme.tertiary,
@@ -265,6 +295,15 @@ fun HomeScreen(
                         tint = LocalLifePathColors.current.warning,
                         tag = "home_quick_focus",
                         onClick = onNavigateToFocus
+                    )
+                }
+                item {
+                    QuickActionPill(
+                        label = "Focus Map",
+                        icon = Icons.Rounded.Place,
+                        tint = MaterialTheme.colorScheme.primary,
+                        tag = "home_quick_focus_map",
+                        onClick = onNavigateToFocusMap
                     )
                 }
             }
@@ -434,6 +473,58 @@ fun HomeScreen(
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // Outdoor & Extracurricular Weekly Card
+        item {
+            SectionHeader(
+                title = "Outdoor & Extracurricular",
+                actionLabel = if (trackingState.isActive) "Live Session" else "Open GPS",
+                onActionClick = onNavigateToOutdoor
+            )
+        }
+        item {
+            LifePathCard(
+                onClick = onNavigateToOutdoor,
+                containerColor = if (trackingState.isActive) LocalLifePathColors.current.successContainer else MaterialTheme.colorScheme.surface,
+                modifier = Modifier.testTag("home_outdoor_summary_card")
+            ) {
+                if (trackingState.isActive) {
+                    Text(
+                        text = "GPS Tracking Active • ${trackingState.activityType.label}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = LocalLifePathColors.current.success
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "${OutdoorMetricsEngine.formatDistanceKm(trackingState.distanceMeters)} (est.) • ${OutdoorMetricsEngine.formatDuration(trackingState.elapsedSeconds)} • Tap to view map",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${outdoorWeekSummary.totalSessions} session(s) this week",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = "${OutdoorMetricsEngine.formatDistanceKm(outdoorWeekSummary.totalDistanceMeters)} GPS est. • ${outdoorWeekSummary.totalDurationSeconds / 60} min active",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            Icons.AutoMirrored.Rounded.DirectionsRun,
+                            contentDescription = "Outdoor GPS",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }

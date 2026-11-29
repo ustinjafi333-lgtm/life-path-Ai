@@ -94,7 +94,11 @@ exports.generateReport = onCall(callableOptions, async (request) => {
   const periodDays = requirePeriodDays(request.data?.periodDays);
   const ctx = await loadCompactUserContext(uid, process.env.FIRESTORE_DATABASE_ID);
 
-  if (ctx.tasks.length === 0 && ctx.focusRecords.length === 0) {
+  if (
+    ctx.tasks.length === 0 &&
+    ctx.focusRecords.length === 0 &&
+    ctx.outdoorActivities.length === 0
+  ) {
     throw new HttpsError("failed-precondition", "Insufficient historical activity to generate a report.");
   }
 
@@ -148,6 +152,35 @@ User Note: ${userContext}`;
   return generateStructuredJson({
     apiKey: geminiApiKey.value(),
     systemInstruction: JSON_ROADMAP_SYSTEM_PROMPT,
+    prompt
+  });
+});
+
+exports.analyseOutdoorActivities = onCall(callableOptions, async (request) => {
+  const uid = requireAuth(request);
+  const ctx = await loadCompactUserContext(uid, process.env.FIRESTORE_DATABASE_ID);
+
+  if (ctx.outdoorActivities.length === 0) {
+    return {
+      summary: "No saved outdoor GPS sessions or extracurricular activities yet. Record at least one activity to unlock personalized outdoor coaching.",
+      strengths: [],
+      paceAndConsistencyTrends: [],
+      participationPatterns: [],
+      recommendations: [
+        "Start a short GPS walk, run, ride, or hike—or manually log an extracurricular session—to begin tracking real trends."
+      ]
+    };
+  }
+
+  const prompt = `Analyse the user's real saved outdoor GPS sessions and extracurricular activities.
+Never invent statistics; note that GPS distance/pace values are estimates. Keep guidance balanced, encouraging, and non-medical.
+Return JSON: {summary, strengths[], paceAndConsistencyTrends[], participationPatterns[], recommendations[]}.
+Active Goals: ${JSON.stringify(ctx.goals.filter((g) => g.status === "ACTIVE"))}
+Outdoor & Extracurricular Records: ${JSON.stringify(ctx.outdoorActivities)}`;
+
+  return generateStructuredJson({
+    apiKey: geminiApiKey.value(),
+    systemInstruction: LIFEPATH_COACH_SYSTEM_PROMPT,
     prompt
   });
 });

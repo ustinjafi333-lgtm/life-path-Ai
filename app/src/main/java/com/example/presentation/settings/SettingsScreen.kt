@@ -3,7 +3,9 @@ package com.example.presentation.settings
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -56,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
 import com.example.data.remote.signOutUser
 import com.example.domain.model.IntegrationState
 import com.example.domain.model.IntegrationStatusItem
@@ -102,7 +106,12 @@ fun SettingsScreen(
         }
     }
 
-    val integrations = remember {
+    val isMapsConfigured = remember {
+        val k = BuildConfig.MAPS_API_KEY
+        k.isNotBlank() && k != "YOUR_GOOGLE_MAPS_API_KEY"
+    }
+
+    val integrations = remember(isMapsConfigured) {
         listOf(
             IntegrationStatusItem(
                 name = "Firebase Auth (Google Sign-In)",
@@ -115,9 +124,25 @@ fun SettingsScreen(
                 status = IntegrationState.ACTIVE
             ),
             IntegrationStatusItem(
-                name = "Firebase AI Logic (Gemini)",
-                description = "Live AI roadmap, daily planning, reports & streaming coach",
+                name = "Firebase AI Logic (Chat, Search & Transcription)",
+                description = "Multi-mode Gemini chat, Google Search grounding & audio transcription",
                 status = IntegrationState.ACTIVE
+            ),
+            IntegrationStatusItem(
+                name = "Gemini Live Voice (gemini-3.8-live)",
+                description = "Real-time bidirectional voice coaching via Firebase AI Logic",
+                status = IntegrationState.ACTIVE
+            ),
+            IntegrationStatusItem(
+                name = "Outdoor GPS & Foreground Tracking",
+                description = "Fused Location Provider, built-in route canvas & Extracurricular log",
+                status = IntegrationState.ACTIVE
+            ),
+            IntegrationStatusItem(
+                name = "Google Maps Platform (Optional Tiles & Places)",
+                description = if (isMapsConfigured) "Interactive map tiles, routes & nearby places active"
+                else "Skipped for now — built-in GPS route canvas & Google Maps links active; add MAPS_API_KEY anytime",
+                status = if (isMapsConfigured) IntegrationState.ACTIVE else IntegrationState.NOT_CONFIGURED
             ),
             IntegrationStatusItem(
                 name = "Room Local-First Cache & WorkManager",
@@ -127,11 +152,6 @@ fun SettingsScreen(
             IntegrationStatusItem(
                 name = "External Cloud Functions (/backend)",
                 description = "Node.js 22 Gen 2 project included; deploy separately via Firebase CLI",
-                status = IntegrationState.NOT_CONFIGURED
-            ),
-            IntegrationStatusItem(
-                name = "Email/Password Auth & FCM Push",
-                description = "Not enabled in this workspace; Google Sign-In & local WorkManager reminders are active",
                 status = IntegrationState.NOT_CONFIGURED
             )
         )
@@ -302,6 +322,57 @@ fun SettingsScreen(
                 }
             }
 
+            // Permissions Management
+            LifePathCard {
+                val hasLocation = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.ACCESS_FINE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED
+                val hasNotifications = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
+                val hasMicrophone = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+
+                Text("Permissions Management", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "LifePath AI only requests permissions when you activate a feature. Location is never tracked in the background when idle.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                PermissionStatusRow("Location (Outdoor GPS & Discovery)", hasLocation)
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                PermissionStatusRow("Notifications (Reminders & Tracking)", hasNotifications)
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                PermissionStatusRow("Microphone (Voice Coach & Dictation)", hasMicrophone)
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = {
+                        val intent = Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", context.packageName, null)
+                        )
+                        runCatching { context.startActivity(intent) }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_manage_permissions_button")
+                ) {
+                    Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Manage Permissions in Android Settings")
+                }
+            }
+
             // Data Export & Danger Zone
             LifePathCard {
                 Text("Data & Privacy", style = MaterialTheme.typography.titleMedium)
@@ -381,7 +452,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showDeleteAllDialog = false },
             title = { Text("Delete All Personal Data?") },
-            text = { Text("This permanently deletes all your goals, milestones, tasks, logs, wellness entries, focus sessions, AI reports, and coach messages from both this device and Cloud Firestore.") },
+            text = { Text("This permanently deletes all your goals, milestones, tasks, logs, outdoor GPS routes, extracurricular activities, wellness entries, focus sessions, AI reports, and coach messages from both this device and Cloud Firestore.") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -416,5 +487,29 @@ private fun SettingToggleRow(
         }
         Spacer(Modifier.width(8.dp))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun PermissionStatusRow(label: String, granted: Boolean) {
+    val ext = LocalLifePathColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
+        Surface(
+            color = if (granted) ext.successContainer else MaterialTheme.colorScheme.surfaceVariant,
+            shape = RoundedCornerShape(999.dp)
+        ) {
+            Text(
+                text = if (granted) "Granted" else "Not Requested / Denied",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (granted) ext.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
     }
 }

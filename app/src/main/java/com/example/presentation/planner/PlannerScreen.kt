@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Healing
@@ -55,8 +57,10 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.domain.analytics.OutdoorMetricsEngine
 import com.example.domain.analytics.PerformanceAnalyticsEngine
 import com.example.domain.model.DailyTask
+import com.example.domain.model.OutdoorRecordKind
 import com.example.domain.model.TaskStatus
 import com.example.domain.model.UiState
 import com.example.presentation.LifePathViewModel
@@ -76,9 +80,12 @@ fun PlannerScreen(
     viewModel: LifePathViewModel,
     isOnline: Boolean,
     onCreateTask: (Long) -> Unit,
-    onTaskClick: (String) -> Unit
+    onTaskClick: (String) -> Unit,
+    onOpenOutdoor: () -> Unit = {},
+    onOpenExtracurricular: () -> Unit = {}
 ) {
     val allTasks by viewModel.tasks.collectAsStateWithLifecycle()
+    val outdoorRecords by viewModel.outdoorActivities.collectAsStateWithLifecycle()
     val dailyPlanDraftState by viewModel.dailyPlanDraftState.collectAsStateWithLifecycle()
     val recoveryPlanState by viewModel.recoveryPlanState.collectAsStateWithLifecycle()
 
@@ -296,6 +303,53 @@ fun PlannerScreen(
                         onReschedule = { viewModel.rescheduleTaskToTomorrow(task) },
                         onDelete = { viewModel.deleteTask(task) }
                     )
+                }
+            }
+
+            // Outdoor & Extracurricular Activities for Selected Day + Quick Shortcuts
+            item {
+                val dayOutdoor = outdoorRecords.filter { it.dateEpochDay == selectedEpochDay }
+                LifePathCard {
+                    Text("Outdoor & Extracurricular", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(6.dp))
+                    if (dayOutdoor.isEmpty()) {
+                        Text(
+                            text = "No outdoor GPS or extracurricular activities recorded for this day.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        dayOutdoor.forEach { rec ->
+                            Text(
+                                text = if (rec.recordKind == OutdoorRecordKind.GPS_OUTDOOR) {
+                                    "• ${rec.displayTitle()} (${OutdoorMetricsEngine.formatDistanceKm(rec.distanceMeters)}, ${OutdoorMetricsEngine.formatDuration(rec.durationSeconds)})"
+                                } else {
+                                    "• ${rec.displayTitle()} (${rec.displayTypeLabel()}, ${rec.durationSeconds / 60}m)"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(
+                            onClick = onOpenOutdoor,
+                            modifier = Modifier.weight(1f).testTag("planner_open_outdoor")
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.DirectionsRun, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("GPS Track")
+                        }
+                        OutlinedButton(
+                            onClick = onOpenExtracurricular,
+                            modifier = Modifier.weight(1f).testTag("planner_open_extracurricular")
+                        ) {
+                            Icon(Icons.Rounded.EventNote, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Log Activity")
+                        }
+                    }
                 }
             }
 

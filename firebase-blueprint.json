@@ -175,6 +175,42 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
       },
       "required": ["userId", "conversationId", "sender", "content", "createdAt", "updatedAt"]
+    },
+    "OutdoorActivity": {
+      "title": "OutdoorActivity",
+      "description": "User-owned GPS outdoor activity record or manual extracurricular activity entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "recordKind": { "type": "string", "enum": ["GPS_OUTDOOR", "EXTRACURRICULAR"] },
+        "activityType": { "type": "string", "enum": ["RUNNING", "WALKING", "CYCLING", "HIKING", "OTHER_OUTDOOR"] },
+        "customTypeName": { "type": "string" },
+        "title": { "type": "string" },
+        "extracurricularCategory": { "type": "string", "enum": ["SPORTS_PRACTICE", "COMPETITION", "OUTDOOR_EVENT", "EDUCATIONAL", "VOLUNTEERING", "WORKSHOP", "PERSONAL_DEVELOPMENT"] },
+        "startTimeMillis": { "type": "integer" },
+        "endTimeMillis": { "type": "integer" },
+        "dateEpochDay": { "type": "integer" },
+        "durationSeconds": { "type": "integer" },
+        "distanceMeters": { "type": "number" },
+        "avgSpeedKmh": { "type": "number" },
+        "avgPaceMinPerKm": { "type": "number" },
+        "routePointsJson": { "type": "string" },
+        "locationLabel": { "type": "string" },
+        "description": { "type": "string" },
+        "attendanceStatus": { "type": "string", "enum": ["ATTENDED", "PARTIAL", "MISSED", "SCHEDULED"] },
+        "notes": { "type": "string" },
+        "completionStatus": { "type": "string", "enum": ["COMPLETED", "PAUSED", "CANCELLED"] },
+        "linkedGoalId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId", "recordKind", "activityType", "customTypeName", "title",
+        "startTimeMillis", "endTimeMillis", "dateEpochDay", "durationSeconds",
+        "distanceMeters", "avgSpeedKmh", "avgPaceMinPerKm", "routePointsJson",
+        "locationLabel", "description", "attendanceStatus", "notes",
+        "completionStatus", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -213,6 +249,10 @@
     "/users/{userId}/coach_messages/{messageId}": {
       "schema": { "$ref": "#/entities/CoachMessage" },
       "description": "User-owned AI Coach conversation history."
+    },
+    "/users/{userId}/outdoor_activities/{activityId}": {
+      "schema": { "$ref": "#/entities/OutdoorActivity" },
+      "description": "User-owned GPS outdoor activity sessions and manual extracurricular records."
     }
   }
 }

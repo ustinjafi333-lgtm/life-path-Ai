@@ -13,5 +13,6 @@ Welcome to **LifePath AI – Your Personal AI Development Coach**!
 - **Planner**: Browse the 7-day calendar strip, tap **AI Plan** for a tailored daily schedule, or tap **Recover** whenever missed tasks accumulate.
 - **AI Coach**: Chat live with your personal coach grounded in your real progress history.
 - **Reports**: Review 7-, 10-, and 30-day measured charts and save structured AI progress reports.
-- **Wellness & Focus**: Track general wellness habits (hydration, sleep, workouts, meals), run Pomodoro focus sessions, and optionally enable Android Usage Access for screen-time insights.
-- **Settings**: Customize Light/Dark theme, schedule local reminders, sync with Cloud Firestore, export your data as JSON, or delete all data at any time.
+- **Wellness & Focus**: Track general wellness habits (hydration, sleep, workouts, meals), run Pomodoro focus sessions, pin Focus Spots, and optionally enable Android Usage Access for screen-time insights.
+- **Outdoor GPS & Extracurricular**: Record outdoor runs, walks, rides, hikes, or custom activities with Start/Pause/Resume/Finish/Cancel controls, live foreground tracking notification, and visual route tracking (via the built-in GPS Route Canvas or optional Google Maps tiles). Log manual extracurricular activities (sports, competitions, volunteering, workshops, educational events), compare past sessions in Activity History, discover nearby parks/tracks/libraries, and run AI Outdoor Coaching grounded in your saved sessions.
+- **Settings**: Customize Light/Dark theme, schedule local reminders, inspect integration status and permissions, sync with Cloud Firestore, export your data as JSON, or delete all data at any time.

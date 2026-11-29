@@ -173,6 +173,31 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidOutdoorActivity(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.recordKind in ['GPS_OUTDOOR', 'EXTRACURRICULAR'] &&
+             data.activityType in ['RUNNING', 'WALKING', 'CYCLING', 'HIKING', 'OTHER_OUTDOOR'] &&
+             data.customTypeName is string && data.customTypeName.size() <= 80 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             (!('extracurricularCategory' in data) || data.extracurricularCategory in ['SPORTS_PRACTICE', 'COMPETITION', 'OUTDOOR_EVENT', 'EDUCATIONAL', 'VOLUNTEERING', 'WORKSHOP', 'PERSONAL_DEVELOPMENT']) &&
+             data.startTimeMillis is int && data.startTimeMillis >= 0 &&
+             data.endTimeMillis is int && data.endTimeMillis >= 0 &&
+             data.dateEpochDay is int &&
+             data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 172800 &&
+             data.distanceMeters is number && data.distanceMeters >= 0 && data.distanceMeters <= 1000000 &&
+             data.avgSpeedKmh is number && data.avgSpeedKmh >= 0 && data.avgSpeedKmh <= 200 &&
+             data.avgPaceMinPerKm is number && data.avgPaceMinPerKm >= 0 && data.avgPaceMinPerKm <= 120 &&
+             data.routePointsJson is string && data.routePointsJson.size() <= 60000 &&
+             data.locationLabel is string && data.locationLabel.size() <= 160 &&
+             data.description is string && data.description.size() <= 800 &&
+             data.attendanceStatus in ['ATTENDED', 'PARTIAL', 'MISSED', 'SCHEDULED'] &&
+             data.notes is string && data.notes.size() <= 1000 &&
+             data.completionStatus in ['COMPLETED', 'PAUSED', 'CANCELLED'] &&
+             (!('linkedGoalId' in data) || (data.linkedGoalId is string && data.linkedGoalId.size() <= 128)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     // --- USER PROFILE & PRIVATE SUBCOLLECTIONS ---
 
     match /users/{userId} {
@@ -436,6 +461,47 @@ service cloud.firestore {
 
         allow update: if false;
         allow delete: if isOwner(userId) && isValidId(messageId);
+      }
+
+      // Outdoor & Extracurricular Activities
+      match /outdoor_activities/{activityId} {
+        allow get: if isOwner(userId) && isValidId(activityId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(activityId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'recordKind', 'activityType', 'customTypeName', 'title',
+                           'startTimeMillis', 'endTimeMillis', 'dateEpochDay', 'durationSeconds',
+                           'distanceMeters', 'avgSpeedKmh', 'avgPaceMinPerKm', 'routePointsJson',
+                           'locationLabel', 'description', 'attendanceStatus', 'notes',
+                           'completionStatus', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'recordKind', 'activityType', 'customTypeName', 'title',
+                           'extracurricularCategory', 'startTimeMillis', 'endTimeMillis',
+                           'dateEpochDay', 'durationSeconds', 'distanceMeters', 'avgSpeedKmh',
+                           'avgPaceMinPerKm', 'routePointsJson', 'locationLabel', 'description',
+                           'attendanceStatus', 'notes', 'completionStatus', 'linkedGoalId',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidOutdoorActivity(incoming(), userId);
+
+        allow update: if isValidOutdoorActivity(incoming(), userId) &&
+                         isOwner(userId) &&
+                         isValidId(activityId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'recordKind', 'activityType', 'customTypeName', 'title',
+                           'extracurricularCategory', 'startTimeMillis', 'endTimeMillis',
+                           'dateEpochDay', 'durationSeconds', 'distanceMeters', 'avgSpeedKmh',
+                           'avgPaceMinPerKm', 'routePointsJson', 'locationLabel', 'description',
+                           'attendanceStatus', 'notes', 'completionStatus', 'linkedGoalId',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(activityId);
       }
     }
   }

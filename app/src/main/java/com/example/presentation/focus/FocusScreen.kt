@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -69,7 +70,8 @@ import java.util.Locale
 @Composable
 fun FocusScreen(
     viewModel: LifePathViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenFocusMap: () -> Unit
 ) {
     val context = LocalContext.current
     val records by viewModel.focusRecords.collectAsStateWithLifecycle()
@@ -128,6 +130,14 @@ fun FocusScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("focus_back")) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = onOpenFocusMap,
+                        modifier = Modifier.testTag("focus_open_map_button")
+                    ) {
+                        Icon(Icons.Rounded.Map, contentDescription = "Open Focus Spots Map")
                     }
                 }
             )

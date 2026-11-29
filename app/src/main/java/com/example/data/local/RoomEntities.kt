@@ -19,6 +19,13 @@ import com.example.domain.model.PreferredTimeOfDay
 import com.example.domain.model.Priority
 import com.example.domain.model.SyncState
 import com.example.domain.model.TaskStatus
+import com.example.domain.analytics.OutdoorMetricsEngine
+import com.example.domain.model.AttendanceStatus
+import com.example.domain.model.ExtracurricularCategory
+import com.example.domain.model.OutdoorActivityRecord
+import com.example.domain.model.OutdoorActivityType
+import com.example.domain.model.OutdoorCompletionStatus
+import com.example.domain.model.OutdoorRecordKind
 import com.example.domain.model.UserProfile
 import com.example.domain.model.WellnessLog
 import com.example.domain.model.WellnessLogType
@@ -517,6 +524,92 @@ data class ReportEntity(
             createdAt = r.createdAtMillis,
             updatedAt = r.updatedAtMillis,
             syncState = r.syncState.name,
+            deleted = deleted
+        )
+    }
+}
+
+@Entity(tableName = "outdoor_activities")
+data class OutdoorActivityEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val recordKind: String,
+    val activityType: String,
+    val customTypeName: String,
+    val title: String,
+    val extracurricularCategory: String?,
+    val startTimeMillis: Long,
+    val endTimeMillis: Long,
+    val dateEpochDay: Long,
+    val durationSeconds: Long,
+    val distanceMeters: Double,
+    val avgSpeedKmh: Double,
+    val avgPaceMinPerKm: Double,
+    val routePointsJson: String,
+    val locationLabel: String,
+    val description: String,
+    val attendanceStatus: String,
+    val notes: String,
+    val completionStatus: String,
+    val linkedGoalId: String?,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val syncState: String,
+    val deleted: Boolean = false
+) {
+    fun toDomain(): OutdoorActivityRecord = OutdoorActivityRecord(
+        id = id,
+        userId = userId,
+        recordKind = OutdoorRecordKind.fromName(recordKind),
+        activityType = OutdoorActivityType.fromName(activityType),
+        customTypeName = customTypeName,
+        title = title,
+        extracurricularCategory = ExtracurricularCategory.fromName(extracurricularCategory),
+        startTimeMillis = startTimeMillis,
+        endTimeMillis = endTimeMillis,
+        dateEpochDay = dateEpochDay,
+        durationSeconds = durationSeconds,
+        distanceMeters = distanceMeters,
+        avgSpeedKmh = avgSpeedKmh,
+        avgPaceMinPerKm = avgPaceMinPerKm,
+        routePoints = OutdoorMetricsEngine.deserializeRoutePoints(routePointsJson),
+        locationLabel = locationLabel,
+        description = description,
+        attendanceStatus = AttendanceStatus.fromName(attendanceStatus),
+        notes = notes,
+        completionStatus = OutdoorCompletionStatus.fromName(completionStatus),
+        linkedGoalId = linkedGoalId,
+        createdAtMillis = createdAt,
+        updatedAtMillis = updatedAt,
+        syncState = SyncState.fromName(syncState)
+    )
+
+    companion object {
+        fun fromDomain(o: OutdoorActivityRecord, deleted: Boolean = false): OutdoorActivityEntity = OutdoorActivityEntity(
+            id = o.id,
+            userId = o.userId,
+            recordKind = o.recordKind.name,
+            activityType = o.activityType.name,
+            customTypeName = o.customTypeName,
+            title = o.title,
+            extracurricularCategory = o.extracurricularCategory?.name,
+            startTimeMillis = o.startTimeMillis,
+            endTimeMillis = o.endTimeMillis,
+            dateEpochDay = o.dateEpochDay,
+            durationSeconds = o.durationSeconds,
+            distanceMeters = o.distanceMeters,
+            avgSpeedKmh = o.avgSpeedKmh,
+            avgPaceMinPerKm = o.avgPaceMinPerKm,
+            routePointsJson = OutdoorMetricsEngine.serializeRoutePoints(o.routePoints),
+            locationLabel = o.locationLabel,
+            description = o.description,
+            attendanceStatus = o.attendanceStatus.name,
+            notes = o.notes,
+            completionStatus = o.completionStatus.name,
+            linkedGoalId = o.linkedGoalId,
+            createdAt = o.createdAtMillis,
+            updatedAt = o.updatedAtMillis,
+            syncState = o.syncState.name,
             deleted = deleted
         )
     }

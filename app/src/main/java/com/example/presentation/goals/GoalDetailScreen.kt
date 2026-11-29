@@ -55,7 +55,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.domain.analytics.OutdoorMetricsEngine
 import com.example.domain.model.GoalStatus
+import com.example.domain.model.OutdoorRecordKind
 import com.example.domain.model.TaskStatus
 import com.example.domain.model.UiState
 import com.example.presentation.LifePathViewModel
@@ -78,17 +80,20 @@ fun GoalDetailScreen(
     onBack: () -> Unit,
     onEditGoal: (String) -> Unit,
     onOpenBreakdownReview: () -> Unit,
-    onTaskClick: (String) -> Unit
+    onTaskClick: (String) -> Unit,
+    onOpenOutdoor: () -> Unit = {}
 ) {
     val goals by viewModel.goals.collectAsStateWithLifecycle()
     val allMilestones by viewModel.milestones.collectAsStateWithLifecycle()
     val allTasks by viewModel.tasks.collectAsStateWithLifecycle()
+    val allOutdoor by viewModel.outdoorActivities.collectAsStateWithLifecycle()
     val predictionState by viewModel.predictionState.collectAsStateWithLifecycle()
     val recoveryState by viewModel.recoveryPlanState.collectAsStateWithLifecycle()
 
     val goal = remember(goals, goalId) { goals.firstOrNull { it.id == goalId } }
     val goalMilestones = remember(allMilestones, goalId) { allMilestones.filter { it.goalId == goalId }.sortedBy { it.orderIndex } }
     val goalTasks = remember(allTasks, goalId) { allTasks.filter { it.goalId == goalId }.sortedBy { it.scheduledDateEpochDay } }
+    val goalOutdoor = remember(allOutdoor, goalId) { allOutdoor.filter { it.linkedGoalId == goalId } }
 
     var showAddMilestoneDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -406,6 +411,41 @@ fun GoalDetailScreen(
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            // Linked Outdoor & Extracurricular Activities
+            item {
+                SectionHeader(
+                    title = "Outdoor & Extracurricular (${goalOutdoor.size})",
+                    actionLabel = "Track / Log",
+                    onActionClick = onOpenOutdoor
+                )
+            }
+            if (goalOutdoor.isEmpty()) {
+                item {
+                    LifePathCard {
+                        Text(
+                            text = "Link GPS outdoor workouts or extracurricular sessions to this goal when saving them.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else {
+                items(goalOutdoor, key = { it.id }) { item ->
+                    LifePathCard {
+                        Text(item.displayTitle(), style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = if (item.recordKind == OutdoorRecordKind.GPS_OUTDOOR) {
+                                "${item.displayTypeLabel()} • ${OutdoorMetricsEngine.formatDistanceKm(item.distanceMeters)} (est.) • ${OutdoorMetricsEngine.formatDuration(item.durationSeconds)}"
+                            } else {
+                                "${item.displayTypeLabel()} • ${item.durationSeconds / 60}m • ${item.attendanceStatus.label}"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }

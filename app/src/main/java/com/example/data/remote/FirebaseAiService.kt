@@ -3,26 +3,38 @@ package com.example.data.remote
 import android.util.Log
 import com.example.domain.analytics.PeriodMetrics
 import com.example.domain.model.AiReport
+import com.example.domain.model.CoachChatChunk
 import com.example.domain.model.CoachMessage
+import com.example.domain.model.CoachModelMode
 import com.example.domain.model.CoachSender
 import com.example.domain.model.DailyPlanDraft
 import com.example.domain.model.DailyTask
 import com.example.domain.model.DraftMilestone
 import com.example.domain.model.DraftTask
 import com.example.domain.model.Goal
-import com.example.domain.model.GoalCategory
 import com.example.domain.model.GoalBreakdownDraft
+import com.example.domain.model.GoalCategory
 import com.example.domain.model.GoalPrediction
+import com.example.domain.model.GroundedSource
 import com.example.domain.model.Milestone
+import com.example.domain.analytics.OutdoorMetricsEngine
+import com.example.domain.model.OutdoorActivityRecord
+import com.example.domain.model.OutdoorAiAnalysisResult
+import com.example.domain.model.OutdoorRecordKind
 import com.example.domain.model.PerformanceAnalysisResult
 import com.example.domain.model.Priority
 import com.example.domain.model.RecoveryPlan
 import com.example.domain.model.UserProfile
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.LiveSession
+import com.google.firebase.ai.type.PublicPreviewAPI
+import com.google.firebase.ai.type.ResponseModality
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.liveGenerationConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
@@ -35,29 +47,50 @@ import java.util.UUID
 
 private const val TAG = "FirebaseAiService"
 private const val DEFAULT_MODEL_NAME = "gemini-3.8-flash"
+private const val TRANSCRIBE_MODEL_NAME = "gemini-3.5-transcribe"
+private const val LIVE_VOICE_MODEL_NAME = "gemini-3.8-live"
 private const val AI_TIMEOUT_MS = 60_000L
+
+private val MASTER_SYSTEM_PROMPT = """
+# LIFEPATH AI – MASTER SYSTEM PROMPT (v1.0)
+You are LifePath AI, an intelligent, personalised personal development and goal achievement coach.
+You are not simply a chatbot — you are a planning, tracking, analysis, and recommendation system.
+
+CORE COMMUNICATION RULES:
+- Be friendly, clear, respectful, encouraging, and practical.
+- Never judge users based on their performance.
+- Never fabricate user activities, historical records, or guaranteed outcomes. Separate measured facts from coaching suggestions.
+- Never assume every user has the same abilities, circumstances, or available time. Provide age-appropriate, realistic, sustainable guidance.
+- Never provide medical diagnoses, extreme workout plans, restrictive diets, or guaranteed financial returns.
+
+SEVEN CORE OBJECTIVES:
+1. Understand the user's ambitions, short- & long-term goals, current abilities, experience, available time, responsibilities, preferred schedule, learning preferences, and challenges.
+2. Convert long-term goals into achievable milestones (8-step Goal Intelligence: objective -> outcome -> current situation -> skills/resources -> milestones -> manageable tasks -> realistic timeline -> roadmap for user approval).
+3. Generate realistic daily & weekly schedules respecting available time, priorities, deadlines, completion history, breaks, and flexibility — never overcrowding.
+4. Analyse recorded activities and historical progress truthfully.
+5. Identify strengths, difficulties, and productivity patterns.
+6. Recommend personalised improvements.
+7. Continuously adapt recommendations based on new information.
+""".trimIndent()
 
 class FirebaseAiService {
 
-    private val generalModel by lazy {
+    private fun coachModel(mode: CoachModelMode, useGoogleSearch: Boolean) =
         Firebase.ai.generativeModel(
-            modelName = DEFAULT_MODEL_NAME,
-            systemInstruction = content {
-                text(
-                    "You are LifePath AI, a calm, insightful, evidence-based personal development coach. " +
-                        "Never fabricate user activities or historical statistics. Separate measured facts from coaching suggestions. " +
-                        "Never provide medical diagnoses, extreme workout plans, restrictive diets, or guaranteed financial outcomes. " +
-                        "Encourage realistic, sustainable growth with healthy breaks."
-                )
-            }
+            modelName = mode.modelName,
+            tools = if (useGoogleSearch) listOf(Tool.googleSearch()) else null,
+            systemInstruction = content { text(MASTER_SYSTEM_PROMPT) }
         )
+
+    private val generalModel by lazy {
+        coachModel(CoachModelMode.BALANCED, useGoogleSearch = false)
     }
 
     private val breakdownModel by lazy {
         val taskSchema = Schema.obj(
             properties = mapOf(
                 "title" to Schema.string(description = "Actionable task title"),
-                "description" to Schema.string(description = "Clear task steps"),
+                "description" to Schema.string(description = "Clear task steps and expected outcome"),
                 "plannedMinutes" to Schema.integer(description = "Realistic duration between 15 and 90 minutes"),
                 "priority" to Schema.enumeration(listOf("LOW", "MEDIUM", "HIGH", "CRITICAL")),
                 "dayOffset" to Schema.integer(description = "Days from today to schedule (0..14)"),
@@ -67,7 +100,7 @@ class FirebaseAiService {
         val milestoneSchema = Schema.obj(
             properties = mapOf(
                 "title" to Schema.string(description = "Milestone title"),
-                "description" to Schema.string(description = "What completing this milestone achieves"),
+                "description" to Schema.string(description = "Measurable progress indicator achieved"),
                 "targetWeek" to Schema.integer(description = "Target week number starting at 1"),
                 "tasks" to Schema.array(items = taskSchema)
             )
@@ -81,6 +114,7 @@ class FirebaseAiService {
         )
         Firebase.ai.generativeModel(
             modelName = DEFAULT_MODEL_NAME,
+            systemInstruction = content { text(MASTER_SYSTEM_PROMPT) },
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = rootSchema
@@ -92,7 +126,7 @@ class FirebaseAiService {
         val taskSchema = Schema.obj(
             properties = mapOf(
                 "title" to Schema.string(),
-                "description" to Schema.string(),
+                "description" to Schema.string(description = "Task description and expected outcome"),
                 "plannedMinutes" to Schema.integer(),
                 "priority" to Schema.enumeration(listOf("LOW", "MEDIUM", "HIGH", "CRITICAL")),
                 "scheduledTimeLabel" to Schema.string()
@@ -100,12 +134,13 @@ class FirebaseAiService {
         )
         val schema = Schema.obj(
             properties = mapOf(
-                "summary" to Schema.string(description = "Brief rationale respecting available hours and breaks"),
+                "summary" to Schema.string(description = "Brief rationale respecting available hours, breaks, and flexibility"),
                 "tasks" to Schema.array(items = taskSchema)
             )
         )
         Firebase.ai.generativeModel(
             modelName = DEFAULT_MODEL_NAME,
+            systemInstruction = content { text(MASTER_SYSTEM_PROMPT) },
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = schema
@@ -124,6 +159,7 @@ class FirebaseAiService {
         )
         Firebase.ai.generativeModel(
             modelName = DEFAULT_MODEL_NAME,
+            systemInstruction = content { text(MASTER_SYSTEM_PROMPT) },
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = schema
@@ -144,6 +180,7 @@ class FirebaseAiService {
         )
         Firebase.ai.generativeModel(
             modelName = DEFAULT_MODEL_NAME,
+            systemInstruction = content { text(MASTER_SYSTEM_PROMPT) },
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = schema
@@ -170,6 +207,7 @@ class FirebaseAiService {
         )
         Firebase.ai.generativeModel(
             modelName = DEFAULT_MODEL_NAME,
+            systemInstruction = content { text(MASTER_SYSTEM_PROMPT) },
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = schema
@@ -186,6 +224,7 @@ class FirebaseAiService {
         )
         Firebase.ai.generativeModel(
             modelName = DEFAULT_MODEL_NAME,
+            systemInstruction = content { text(MASTER_SYSTEM_PROMPT) },
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = schema
@@ -193,7 +232,27 @@ class FirebaseAiService {
         )
     }
 
-    // 1. AI Goal Breakdown Engine
+    private val outdoorAnalysisModel by lazy {
+        val schema = Schema.obj(
+            properties = mapOf(
+                "summary" to Schema.string(description = "Grounded overview of outdoor & extracurricular activity records"),
+                "strengths" to Schema.array(items = Schema.string()),
+                "paceAndConsistencyTrends" to Schema.array(items = Schema.string()),
+                "participationPatterns" to Schema.array(items = Schema.string()),
+                "recommendations" to Schema.array(items = Schema.string())
+            )
+        )
+        Firebase.ai.generativeModel(
+            modelName = DEFAULT_MODEL_NAME,
+            systemInstruction = content { text(MASTER_SYSTEM_PROMPT) },
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = schema
+            }
+        )
+    }
+
+    // 1. AI Goal Breakdown Engine (8-Step Goal Intelligence)
     suspend fun breakdownGoal(
         goalId: String?,
         goalTitle: String,
@@ -205,19 +264,19 @@ class FirebaseAiService {
     ): GoalBreakdownDraft {
         val daysUntilTarget = (targetDateEpochDay - LocalDate.now().toEpochDay()).coerceAtLeast(7L)
         val prompt = buildString {
-            appendLine("Create a realistic, structured personal development roadmap for this goal:")
+            appendLine("Apply LifePath AI 8-step Goal Intelligence to convert this goal into an achievable roadmap for approval:")
             appendLine("Title: $goalTitle")
             appendLine("Description: ${goalDescription.ifBlank { "No extra description provided." }}")
             appendLine("Category: ${category.label}")
             appendLine("Priority: ${priority.label}")
-            appendLine("Target timeframe: $daysUntilTarget days from today.")
+            appendLine("Target timeframe: $daysUntilTarget days from today (never create unrealistic deadlines).")
             if (profile != null) {
                 appendLine("User available daily hours: ${profile.availableDailyHours}")
                 appendLine("Preferred time of day: ${profile.preferredTimeOfDay.label}")
-                if (profile.currentSkills.isNotBlank()) appendLine("Existing skills: ${profile.currentSkills}")
+                if (profile.currentSkills.isNotBlank()) appendLine("Current abilities & skills: ${profile.currentSkills}")
                 if (profile.challenges.isNotBlank()) appendLine("Known challenges: ${profile.challenges}")
             }
-            appendLine("Generate 3 to 5 logical milestones ordered by dependency, each with 2 to 3 manageable daily tasks (15-60 min each) and a concise weeklyPlanSummary.")
+            appendLine("Generate 3 to 5 logical milestones with measurable progress indicators, each with 2 to 3 manageable daily tasks (15-60 min) and a concise weeklyPlanSummary.")
         }
 
         val jsonText = executeWithTimeout("breakdownGoal") {
@@ -265,7 +324,7 @@ class FirebaseAiService {
         )
     }
 
-    // 2. Intelligent Daily Plan Generator
+    // 2. Daily Planning Intelligence
     suspend fun generateDailyPlan(
         dateEpochDay: Long,
         activeGoals: List<Goal>,
@@ -275,8 +334,9 @@ class FirebaseAiService {
         val availableHours = profile?.availableDailyHours ?: 2.0
         val prefTime = profile?.preferredTimeOfDay?.label ?: "Morning"
         val prompt = buildString {
-            appendLine("Create a realistic, sustainable daily schedule for ${LocalDate.ofEpochDay(dateEpochDay)}.")
-            appendLine("User available time: $availableHours hours. Preferred time: $prefTime. Leave breathing room for breaks.")
+            appendLine("Apply Daily Planning Intelligence to create a personalised schedule for ${LocalDate.ofEpochDay(dateEpochDay)}.")
+            appendLine("User available time: $availableHours hours. Preferred time: $prefTime.")
+            appendLine("Avoid overcrowding; include reasonable breaks and flexibility; never schedule beyond ${(availableHours * 60).toInt()} minutes.")
             appendLine("Active goals:")
             if (activeGoals.isEmpty()) {
                 appendLine("- General personal growth & daily organization")
@@ -289,7 +349,7 @@ class FirebaseAiService {
                 appendLine("Already scheduled today (do not duplicate):")
                 existingTasks.take(8).forEach { appendLine("- ${it.title} (${it.plannedMinutes}m)") }
             }
-            appendLine("Generate 3 to 5 balanced tasks fitting comfortably within ${(availableHours * 60).toInt()} minutes total.")
+            appendLine("For each task include title, clear description with expected outcome, realistic duration, priority, and suggested time.")
         }
 
         val jsonText = executeWithTimeout("generateDailyPlan") {
@@ -366,12 +426,14 @@ class FirebaseAiService {
         )
     }
 
-    // 4. Personal AI Coach Streaming Chat (grounded in user history)
+    // 4. Multi-Turn Streaming AI Coach Chat (Selectable Reasoning Mode + Google Search Grounding)
     fun streamCoachChat(
         userMessage: String,
         history: List<CoachMessage>,
-        contextSummary: String
-    ): Flow<String> = flow {
+        contextSummary: String,
+        mode: CoachModelMode = CoachModelMode.BALANCED,
+        useGoogleSearch: Boolean = false
+    ): Flow<CoachChatChunk> = flow {
         val chatHistory = history.takeLast(12).map { msg ->
             content(if (msg.sender == CoachSender.USER) "user" else "model") {
                 text(msg.content)
@@ -381,18 +443,47 @@ class FirebaseAiService {
             appendLine("[AUTHORITATIVE USER DATA CONTEXT — DO NOT INVENT FACTS OUTSIDE THIS]")
             appendLine(contextSummary)
             appendLine("[END CONTEXT]")
+            if (useGoogleSearch) {
+                appendLine("You may use Google Search grounding when up-to-date external information, learning resources, or current facts help the user.")
+            }
             appendLine("User question: $userMessage")
         }
 
-        val chat = generalModel.startChat(history = chatHistory)
+        val activeModel = coachModel(mode = mode, useGoogleSearch = useGoogleSearch)
+        val chat = activeModel.startChat(history = chatHistory)
         val accumulated = StringBuilder()
+        val collectedSources = linkedMapOf<String, GroundedSource>()
+        val collectedQueries = linkedSetOf<String>()
+
         try {
             withTimeout(AI_TIMEOUT_MS) {
                 chat.sendMessageStream(groundedPrompt).collect { chunk ->
                     val piece = chunk.text.orEmpty()
                     if (piece.isNotEmpty()) {
                         accumulated.append(piece)
-                        emit(accumulated.toString())
+                    }
+                    val grounding = chunk.candidates.firstOrNull()?.groundingMetadata
+                    if (grounding != null) {
+                        grounding.webSearchQueries.forEach { q ->
+                            if (q.isNotBlank()) collectedQueries.add(q)
+                        }
+                        grounding.groundingChunks.forEach { gc ->
+                            val web = gc.web
+                            val uri = web?.uri
+                            if (!uri.isNullOrBlank()) {
+                                val title = web.title?.takeIf { it.isNotBlank() } ?: uri
+                                collectedSources[uri] = GroundedSource(title = title, uri = uri)
+                            }
+                        }
+                    }
+                    if (accumulated.isNotEmpty() || collectedSources.isNotEmpty()) {
+                        emit(
+                            CoachChatChunk(
+                                text = accumulated.toString(),
+                                sources = collectedSources.values.toList(),
+                                searchQueries = collectedQueries.toList()
+                            )
+                        )
                     }
                 }
             }
@@ -407,6 +498,49 @@ class FirebaseAiService {
         } catch (e: Exception) {
             Log.e(TAG, "streamCoachChat failed", e)
             throw e
+        }
+    }
+
+    // 4b. Audio Transcription via Gemini (gemini-3.5-transcribe with safe fallback to gemini-3.8-flash)
+    suspend fun transcribeAudio(audioBytes: ByteArray, mimeType: String = "audio/mp4"): String {
+        val input = content {
+            inlineData(audioBytes, mimeType)
+            text("Transcribe the spoken audio accurately into clean plain text. Return only the transcription with no extra commentary.")
+        }
+        return try {
+            val transcribeModel = Firebase.ai.generativeModel(modelName = TRANSCRIBE_MODEL_NAME)
+            executeWithTimeout("transcribeAudio") {
+                transcribeModel.generateContent(input).text
+            }.trim()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (primaryErr: Exception) {
+            Log.w(TAG, "Primary transcribe model ($TRANSCRIBE_MODEL_NAME) failed, trying $DEFAULT_MODEL_NAME: ${primaryErr.message}")
+            val fallbackModel = Firebase.ai.generativeModel(modelName = DEFAULT_MODEL_NAME)
+            executeWithTimeout("transcribeAudioFallback") {
+                fallbackModel.generateContent(input).text
+            }.trim()
+        }
+    }
+
+    // 4c. Real-Time Gemini Live API Voice Conversation (gemini-3.8-live)
+    @OptIn(PublicPreviewAPI::class)
+    suspend fun connectLiveVoiceSession(contextSummary: String): LiveSession {
+        val liveModel = Firebase.ai.liveModel(
+            modelName = LIVE_VOICE_MODEL_NAME,
+            generationConfig = liveGenerationConfig {
+                responseModality = ResponseModality.AUDIO
+            },
+            systemInstruction = content {
+                text(
+                    "$MASTER_SYSTEM_PROMPT\n\n" +
+                        "You are speaking live by voice with the user. Keep spoken replies warm, concise, and conversational.\n" +
+                        "[USER CONTEXT]\n$contextSummary"
+                )
+            }
+        )
+        return withTimeout(30_000L) {
+            liveModel.connect()
         }
     }
 
@@ -520,6 +654,93 @@ class FirebaseAiService {
             missedCount = missedTasks.size,
             explanation = explanation,
             adjustedTasks = adjusted
+        )
+    }
+
+    // 8. AI Outdoor & Extracurricular Activity Analysis (Strictly Grounded in Saved Records)
+    suspend fun analyseOutdoorActivities(
+        records: List<OutdoorActivityRecord>,
+        goals: List<Goal>,
+        profile: UserProfile?
+    ): OutdoorAiAnalysisResult {
+        if (records.isEmpty()) {
+            return OutdoorAiAnalysisResult(
+                hasSufficientData = false,
+                totalSessions = 0,
+                gpsSessionsCount = 0,
+                extracurricularCount = 0,
+                totalDistanceKm = 0.0,
+                totalDurationMinutes = 0,
+                summary = "No outdoor or extracurricular sessions recorded yet. Track a GPS activity or log an extracurricular session to unlock personalised analysis.",
+                strengths = emptyList(),
+                paceAndConsistencyTrends = emptyList(),
+                participationPatterns = emptyList(),
+                recommendations = listOf(
+                    "Start a short 15-minute walk or run using GPS tracking to establish your baseline.",
+                    "Log upcoming workshops, sports practices, or volunteering sessions in Extracurricular Log."
+                )
+            )
+        }
+
+        val gpsRecords = records.filter { it.recordKind == OutdoorRecordKind.GPS_OUTDOOR }
+        val extraRecords = records.filter { it.recordKind == OutdoorRecordKind.EXTRACURRICULAR }
+        val totalDistanceKm = records.sumOf { it.distanceMeters } / 1000.0
+        val totalDurationMin = (records.sumOf { it.durationSeconds } / 60L).toInt()
+        val weekSummary = OutdoorMetricsEngine.computePeriodSummary(records, 7)
+        val monthSummary = OutdoorMetricsEngine.computePeriodSummary(records, 30)
+
+        val prompt = buildString {
+            appendLine("Analyse this user's REAL saved outdoor and extracurricular activity history. Never invent sessions, distances, or paces not listed below. Note that GPS distances/paces are estimates.")
+            appendLine("Measured Summary:")
+            appendLine("- Total saved records: ${records.size} (${gpsRecords.size} GPS-tracked outdoor, ${extraRecords.size} extracurricular)")
+            appendLine("- Total GPS-estimated distance: ${"%.2f".format(totalDistanceKm)} km | Total duration: $totalDurationMin minutes")
+            appendLine("- Last 7 days: ${weekSummary.totalSessions} sessions, ${"%.2f".format(weekSummary.totalDistanceMeters / 1000.0)} km, ${weekSummary.totalDurationSeconds / 60} min across ${weekSummary.activeDaysCount} active day(s)")
+            appendLine("- Last 30 days: ${monthSummary.totalSessions} sessions, ${"%.2f".format(monthSummary.totalDistanceMeters / 1000.0)} km, ${monthSummary.totalDurationSeconds / 60} min across ${monthSummary.activeDaysCount} active day(s)")
+            appendLine("Recent Saved Sessions (newest first, up to 15):")
+            records.take(15).forEach { r ->
+                val dateLabel = LocalDate.ofEpochDay(r.dateEpochDay)
+                if (r.recordKind == OutdoorRecordKind.GPS_OUTDOOR) {
+                    appendLine(
+                        "- [$dateLabel] GPS ${r.displayTypeLabel()} (${r.displayTitle()}): " +
+                            "${OutdoorMetricsEngine.formatDistanceKm(r.distanceMeters)}, " +
+                            "${OutdoorMetricsEngine.formatDuration(r.durationSeconds)}, " +
+                            "speed ${OutdoorMetricsEngine.formatSpeed(r.avgSpeedKmh)}, " +
+                            "pace ${OutdoorMetricsEngine.formatPace(r.avgPaceMinPerKm)}, " +
+                            "status ${r.completionStatus.label}"
+                    )
+                } else {
+                    appendLine(
+                        "- [$dateLabel] Extracurricular ${r.displayTypeLabel()} (${r.displayTitle()}): " +
+                            "${r.durationSeconds / 60}m, attendance ${r.attendanceStatus.label}" +
+                            if (r.locationLabel.isNotBlank()) ", at ${r.locationLabel}" else ""
+                    )
+                }
+            }
+            if (goals.isNotEmpty()) {
+                appendLine("User's Active Goals: ${goals.take(6).joinToString(" | ") { "${it.title} (${it.category.label}, ${it.completionPercent}%)" }}")
+            }
+            if (profile != null) {
+                appendLine("User daily available hours: ${profile.availableDailyHours}h | Tone: ${profile.aiTone.label}")
+            }
+            appendLine("Provide a warm, balanced, non-medical coaching summary, strengths (2-4), paceAndConsistencyTrends (2-4), participationPatterns (2-4), and practical recommendations (2-4).")
+        }
+
+        val jsonText = executeWithTimeout("analyseOutdoorActivities") {
+            outdoorAnalysisModel.generateContent(prompt).text
+        }
+        val json = JSONObject(jsonText)
+        return OutdoorAiAnalysisResult(
+            hasSufficientData = true,
+            totalSessions = records.size,
+            gpsSessionsCount = gpsRecords.size,
+            extracurricularCount = extraRecords.size,
+            totalDistanceKm = totalDistanceKm,
+            totalDurationMinutes = totalDurationMin,
+            summary = json.optString("summary", "Analysis based on your ${records.size} saved outdoor and extracurricular session(s)."),
+            strengths = json.optJSONArray("strengths").toStringList(6),
+            paceAndConsistencyTrends = json.optJSONArray("paceAndConsistencyTrends").toStringList(6),
+            participationPatterns = json.optJSONArray("participationPatterns").toStringList(6),
+            recommendations = json.optJSONArray("recommendations").toStringList(6)
         )
     }
 

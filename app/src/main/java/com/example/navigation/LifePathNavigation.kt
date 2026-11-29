@@ -53,7 +53,12 @@ import com.example.presentation.goals.GoalBreakdownReviewScreen
 import com.example.presentation.goals.GoalDetailScreen
 import com.example.presentation.goals.GoalsScreen
 import com.example.presentation.home.HomeScreen
+import com.example.presentation.maps.FocusSpotsMapScreen
 import com.example.presentation.onboarding.OnboardingChatScreen
+import com.example.presentation.outdoor.ActivityTrackingScreen
+import com.example.presentation.outdoor.ExtracurricularScreen
+import com.example.presentation.outdoor.OutdoorDashboardScreen
+import com.example.presentation.outdoor.OutdoorHistoryScreen
 import com.example.presentation.planner.PlannerScreen
 import com.example.presentation.planner.TaskDetailScreen
 import com.example.presentation.profile.ProfileScreen
@@ -94,6 +99,11 @@ object Routes {
     const val PROFILE = "profile"
     const val WELLNESS = "wellness"
     const val FOCUS = "focus"
+    const val FOCUS_SPOTS_MAP = "focus_spots_map"
+    const val OUTDOOR_DASHBOARD = "outdoor_dashboard"
+    const val ACTIVITY_TRACKING = "activity_tracking"
+    const val OUTDOOR_HISTORY = "outdoor_history"
+    const val EXTRACURRICULAR = "extracurricular"
     const val SETTINGS = "settings"
 
     fun goalDetail(goalId: String) = "goal_detail/$goalId"
@@ -121,14 +131,16 @@ private val mainTabs = listOf(
 
 @Composable
 fun LifePathRootApp() {
-    var currentUser by remember { mutableStateOf<FirebaseUser?>(Firebase.auth.currentUser) }
+    val firebaseAuth = remember { runCatching { Firebase.auth }.getOrNull() }
+    var currentUser by remember { mutableStateOf<FirebaseUser?>(firebaseAuth?.currentUser) }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+    DisposableEffect(firebaseAuth) {
+        val auth = firebaseAuth ?: return@DisposableEffect onDispose {}
+        val listener = FirebaseAuth.AuthStateListener { state ->
+            currentUser = state.currentUser
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+        auth.addAuthStateListener(listener)
+        onDispose { auth.removeAuthStateListener(listener) }
     }
 
     val user = currentUser
@@ -300,6 +312,9 @@ private fun AuthenticatedLifePathApp(user: FirebaseUser) {
                     onNavigateToCoach = { switchMainTab(Routes.COACH) },
                     onNavigateToWellness = { navController.navigate(Routes.WELLNESS) },
                     onNavigateToFocus = { navController.navigate(Routes.FOCUS) },
+                    onNavigateToFocusMap = { navController.navigate(Routes.FOCUS_SPOTS_MAP) },
+                    onNavigateToOutdoor = { navController.navigate(Routes.OUTDOOR_DASHBOARD) },
+                    onNavigateToExtracurricular = { navController.navigate(Routes.EXTRACURRICULAR) },
                     onNavigateToProfile = { navController.navigate(Routes.PROFILE) },
                     onNavigateToSettings = { navController.navigate(Routes.SETTINGS) }
                 )
@@ -319,7 +334,9 @@ private fun AuthenticatedLifePathApp(user: FirebaseUser) {
                     viewModel = viewModel,
                     isOnline = isOnline,
                     onCreateTask = { epoch -> navController.navigate(Routes.taskDetail(epochDay = epoch)) },
-                    onTaskClick = { id -> navController.navigate(Routes.taskDetail(taskId = id)) }
+                    onTaskClick = { id -> navController.navigate(Routes.taskDetail(taskId = id)) },
+                    onOpenOutdoor = { navController.navigate(Routes.OUTDOOR_DASHBOARD) },
+                    onOpenExtracurricular = { navController.navigate(Routes.EXTRACURRICULAR) }
                 )
             }
 
@@ -334,7 +351,9 @@ private fun AuthenticatedLifePathApp(user: FirebaseUser) {
                 ReportsScreen(
                     viewModel = viewModel,
                     isOnline = isOnline,
-                    onReportClick = { id -> navController.navigate(Routes.reportDetail(id)) }
+                    onReportClick = { id -> navController.navigate(Routes.reportDetail(id)) },
+                    onOpenOutdoorDashboard = { navController.navigate(Routes.OUTDOOR_DASHBOARD) },
+                    onOpenOutdoorHistory = { navController.navigate(Routes.OUTDOOR_HISTORY) }
                 )
             }
 
@@ -366,7 +385,8 @@ private fun AuthenticatedLifePathApp(user: FirebaseUser) {
                     onBack = { navController.popBackStack() },
                     onEditGoal = { id -> navController.navigate(Routes.createGoal(id)) },
                     onOpenBreakdownReview = { navController.navigate(Routes.BREAKDOWN_REVIEW) },
-                    onTaskClick = { id -> navController.navigate(Routes.taskDetail(taskId = id)) }
+                    onTaskClick = { id -> navController.navigate(Routes.taskDetail(taskId = id)) },
+                    onOpenOutdoor = { navController.navigate(Routes.OUTDOOR_DASHBOARD) }
                 )
             }
 
@@ -462,6 +482,46 @@ private fun AuthenticatedLifePathApp(user: FirebaseUser) {
 
             composable(Routes.FOCUS) {
                 FocusScreen(
+                    viewModel = viewModel,
+                    onBack = { navController.popBackStack() },
+                    onOpenFocusMap = { navController.navigate(Routes.FOCUS_SPOTS_MAP) }
+                )
+            }
+
+            composable(Routes.FOCUS_SPOTS_MAP) {
+                FocusSpotsMapScreen(
+                    viewModel = viewModel,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            composable(Routes.OUTDOOR_DASHBOARD) {
+                OutdoorDashboardScreen(
+                    viewModel = viewModel,
+                    isOnline = isOnline,
+                    onBack = { navController.popBackStack() },
+                    onOpenLiveTracker = { navController.navigate(Routes.ACTIVITY_TRACKING) },
+                    onOpenHistory = { navController.navigate(Routes.OUTDOOR_HISTORY) },
+                    onOpenExtracurricular = { navController.navigate(Routes.EXTRACURRICULAR) }
+                )
+            }
+
+            composable(Routes.ACTIVITY_TRACKING) {
+                ActivityTrackingScreen(
+                    viewModel = viewModel,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            composable(Routes.OUTDOOR_HISTORY) {
+                OutdoorHistoryScreen(
+                    viewModel = viewModel,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            composable(Routes.EXTRACURRICULAR) {
+                ExtracurricularScreen(
                     viewModel = viewModel,
                     onBack = { navController.popBackStack() }
                 )

@@ -17,16 +17,20 @@ import com.example.domain.model.ActivityStatus
 import com.example.domain.model.AiReport
 import com.example.domain.model.AiTone
 import com.example.domain.model.CoachMessage
+import com.example.domain.model.CoachModelMode
 import com.example.domain.model.CoachSender
 import com.example.domain.model.DailyPlanDraft
 import com.example.domain.model.DailyTask
 import com.example.domain.model.FocusRecord
 import com.example.domain.model.FocusRecordType
+import com.example.domain.model.FocusSpot
 import com.example.domain.model.Goal
 import com.example.domain.model.GoalBreakdownDraft
 import com.example.domain.model.GoalCategory
 import com.example.domain.model.GoalPrediction
 import com.example.domain.model.GoalStatus
+import com.example.domain.model.GroundedSource
+import com.example.domain.model.LiveVoiceState
 import com.example.domain.model.Milestone
 import com.example.domain.model.PerformanceAnalysisResult
 import com.example.domain.model.PreferredTimeOfDay
@@ -36,8 +40,24 @@ import com.example.domain.model.TaskStatus
 import com.example.domain.model.ThemePreference
 import com.example.domain.model.UiState
 import com.example.domain.model.UserProfile
+import com.example.domain.model.AttendanceStatus
+import com.example.domain.model.ExtracurricularCategory
+import com.example.domain.model.NearbyPlaceItem
+import com.example.domain.model.OutdoorActivityRecord
+import com.example.domain.model.OutdoorActivityType
+import com.example.domain.model.OutdoorAiAnalysisResult
+import com.example.domain.model.OutdoorCompletionStatus
+import com.example.domain.model.OutdoorRecordKind
 import com.example.domain.model.WellnessLog
 import com.example.domain.model.WellnessLogType
+import com.example.location.NearbyDiscoveryCategory
+import com.example.location.NearbyDiscoveryResult
+import com.example.location.NearbyPlacesHelper
+import com.example.location.OutdoorTrackingService
+import com.example.location.OutdoorTrackingSessionState
+import com.example.location.OutdoorTrackingStateHolder
+import com.google.firebase.ai.type.LiveSession
+import com.google.firebase.ai.type.PublicPreviewAPI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -46,6 +66,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.util.UUID
 
 private const val TAG = "LifePathViewModel"
 
@@ -100,6 +121,14 @@ class LifePathViewModel(
     val lastSyncMillis: StateFlow<Long> = preferences.lastSyncMillis
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0L)
 
+    val focusSpots: StateFlow<List<FocusSpot>> = preferences.observeFocusSpots(currentUserId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val outdoorActivities: StateFlow<List<OutdoorActivityRecord>> = repository.observeOutdoorActivities(currentUserId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val outdoorTrackingState: StateFlow<OutdoorTrackingSessionState> = OutdoorTrackingStateHolder.sessionState
+
     // --- Transient UI & AI States ---
 
     private val _profileReady = MutableStateFlow(false)
@@ -129,11 +158,38 @@ class LifePathViewModel(
     private val _recoveryPlanState = MutableStateFlow<UiState<RecoveryPlan>>(UiState.Idle)
     val recoveryPlanState: StateFlow<UiState<RecoveryPlan>> = _recoveryPlanState.asStateFlow()
 
+    private val _coachModelMode = MutableStateFlow(CoachModelMode.BALANCED)
+    val coachModelMode: StateFlow<CoachModelMode> = _coachModelMode.asStateFlow()
+
+    private val _coachSearchGroundingEnabled = MutableStateFlow(true)
+    val coachSearchGroundingEnabled: StateFlow<Boolean> = _coachSearchGroundingEnabled.asStateFlow()
+
     private val _coachStreamingText = MutableStateFlow<String?>(null)
     val coachStreamingText: StateFlow<String?> = _coachStreamingText.asStateFlow()
 
+    private val _coachStreamingSources = MutableStateFlow<List<GroundedSource>>(emptyList())
+    val coachStreamingSources: StateFlow<List<GroundedSource>> = _coachStreamingSources.asStateFlow()
+
+    private val _coachMessageSources = MutableStateFlow<Map<String, List<GroundedSource>>>(emptyMap())
+    val coachMessageSources: StateFlow<Map<String, List<GroundedSource>>> = _coachMessageSources.asStateFlow()
+
     private val _coachError = MutableStateFlow<String?>(null)
     val coachError: StateFlow<String?> = _coachError.asStateFlow()
+
+    private val _isTranscribingAudio = MutableStateFlow(false)
+    val isTranscribingAudio: StateFlow<Boolean> = _isTranscribingAudio.asStateFlow()
+
+    private val _liveVoiceState = MutableStateFlow<LiveVoiceState>(LiveVoiceState.Idle)
+    val liveVoiceState: StateFlow<LiveVoiceState> = _liveVoiceState.asStateFlow()
+
+    @OptIn(PublicPreviewAPI::class)
+    private var activeLiveSession: LiveSession? = null
+
+    private val _outdoorAiAnalysisState = MutableStateFlow<UiState<OutdoorAiAnalysisResult>>(UiState.Idle)
+    val outdoorAiAnalysisState: StateFlow<UiState<OutdoorAiAnalysisResult>> = _outdoorAiAnalysisState.asStateFlow()
+
+    private val _nearbyDiscoveryState = MutableStateFlow<UiState<NearbyDiscoveryResult>>(UiState.Idle)
+    val nearbyDiscoveryState: StateFlow<UiState<NearbyDiscoveryResult>> = _nearbyDiscoveryState.asStateFlow()
 
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
@@ -149,6 +205,38 @@ class LifePathViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "Initial profile bootstrap failed", e)
                 _profileReady.value = true
+            }
+        }
+        viewModelScope.launch {
+            OutdoorTrackingStateHolder.pendingAutoSaveSnapshot.collect { snapshot ->
+                if (snapshot != null) {
+                    OutdoorTrackingStateHolder.consumeAutoSaveSnapshot()
+                    val label = if (snapshot.activityType == OutdoorActivityType.OTHER_OUTDOOR && snapshot.customTypeName.isNotBlank()) {
+                        snapshot.customTypeName
+                    } else {
+                        snapshot.activityType.label
+                    }
+                    repository.saveOutdoorActivity(
+                        OutdoorActivityRecord(
+                            id = "",
+                            userId = currentUserId,
+                            recordKind = OutdoorRecordKind.GPS_OUTDOOR,
+                            activityType = snapshot.activityType,
+                            customTypeName = snapshot.customTypeName,
+                            title = "$label Session",
+                            startTimeMillis = snapshot.startTimeMillis,
+                            endTimeMillis = snapshot.endTimeMillis,
+                            dateEpochDay = LocalDate.now().toEpochDay(),
+                            durationSeconds = snapshot.durationSeconds,
+                            distanceMeters = snapshot.distanceMeters,
+                            avgSpeedKmh = snapshot.avgSpeedKmh,
+                            avgPaceMinPerKm = snapshot.avgPaceMinPerKm,
+                            routePoints = snapshot.routePoints,
+                            completionStatus = OutdoorCompletionStatus.COMPLETED
+                        )
+                    )
+                    _snackbarMessage.value = "Outdoor session saved from notification"
+                }
             }
         }
     }
@@ -589,7 +677,15 @@ class LifePathViewModel(
         _recoveryPlanState.value = UiState.Idle
     }
 
-    // --- AI COACH CHAT ---
+    // --- AI COACH CHAT, SEARCH GROUNDING, AUDIO TRANSCRIPTION & LIVE VOICE ---
+
+    fun setCoachModelMode(mode: CoachModelMode) {
+        _coachModelMode.value = mode
+    }
+
+    fun toggleCoachSearchGrounding() {
+        _coachSearchGroundingEnabled.value = !_coachSearchGroundingEnabled.value
+    }
 
     fun sendCoachMessage(messageText: String) {
         val trimmed = messageText.trim()
@@ -599,24 +695,117 @@ class LifePathViewModel(
             val existingHistory = coachMessages.value
             repository.addCoachMessage(currentUserId, CoachSender.USER, trimmed)
             _coachStreamingText.value = ""
+            _coachStreamingSources.value = emptyList()
             try {
                 val contextSummary = repository.buildCompactAiContext(currentUserId)
                 var finalText = ""
-                aiService.streamCoachChat(trimmed, existingHistory, contextSummary).collect { partial ->
-                    finalText = partial
-                    _coachStreamingText.value = partial
+                var finalSources = emptyList<GroundedSource>()
+                aiService.streamCoachChat(
+                    userMessage = trimmed,
+                    history = existingHistory,
+                    contextSummary = contextSummary,
+                    mode = _coachModelMode.value,
+                    useGoogleSearch = _coachSearchGroundingEnabled.value
+                ).collect { chunk ->
+                    finalText = chunk.text
+                    finalSources = chunk.sources
+                    _coachStreamingText.value = chunk.text
+                    _coachStreamingSources.value = chunk.sources
                 }
                 _coachStreamingText.value = null
+                _coachStreamingSources.value = emptyList()
                 if (finalText.isNotBlank()) {
-                    repository.addCoachMessage(currentUserId, CoachSender.COACH, finalText)
+                    val saved = repository.addCoachMessage(currentUserId, CoachSender.COACH, finalText)
+                    if (finalSources.isNotEmpty()) {
+                        _coachMessageSources.value = _coachMessageSources.value + (saved.id to finalSources)
+                    }
                 }
             } catch (e: CancellationException) {
                 _coachStreamingText.value = null
+                _coachStreamingSources.value = emptyList()
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Coach chat failed", e)
                 _coachStreamingText.value = null
+                _coachStreamingSources.value = emptyList()
                 _coachError.value = e.localizedMessage ?: "Unable to reach AI Coach. Check your connection and try again."
+            }
+        }
+    }
+
+    fun transcribeAudioBytes(audioBytes: ByteArray, onTranscribed: (String) -> Unit) {
+        if (_isTranscribingAudio.value) return
+        viewModelScope.launch {
+            _isTranscribingAudio.value = true
+            _coachError.value = null
+            try {
+                val transcript = aiService.transcribeAudio(audioBytes, "audio/mp4")
+                if (transcript.isNotBlank()) {
+                    onTranscribed(transcript)
+                } else {
+                    _coachError.value = "Could not detect speech in the recording. Please try again."
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Audio transcription failed", e)
+                _coachError.value = e.localizedMessage ?: "Audio transcription failed. Check your connection and try again."
+            } finally {
+                _isTranscribingAudio.value = false
+            }
+        }
+    }
+
+    @OptIn(PublicPreviewAPI::class)
+    fun startLiveVoiceCoach() {
+        if (_liveVoiceState.value is LiveVoiceState.Connecting || _liveVoiceState.value is LiveVoiceState.Active) return
+        viewModelScope.launch {
+            _liveVoiceState.value = LiveVoiceState.Connecting
+            try {
+                val contextSummary = repository.buildCompactAiContext(currentUserId)
+                val session = aiService.connectLiveVoiceSession(contextSummary)
+                activeLiveSession = session
+                session.startAudioConversation()
+                _liveVoiceState.value = LiveVoiceState.Active
+            } catch (e: CancellationException) {
+                stopLiveVoiceCoach()
+                throw e
+            } catch (e: SecurityException) {
+                Log.e(TAG, "Microphone permission missing for Live Voice Coach", e)
+                stopLiveVoiceCoachInternal()
+                _liveVoiceState.value = LiveVoiceState.Error(
+                    "Microphone permission is required for Live Voice Coach."
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Live Voice Coach failed", e)
+                stopLiveVoiceCoachInternal()
+                _liveVoiceState.value = LiveVoiceState.Error(
+                    e.localizedMessage ?: "Unable to connect to Gemini Live Voice right now."
+                )
+            }
+        }
+    }
+
+    @OptIn(PublicPreviewAPI::class)
+    fun stopLiveVoiceCoach() {
+        viewModelScope.launch {
+            stopLiveVoiceCoachInternal()
+            _liveVoiceState.value = LiveVoiceState.Idle
+        }
+    }
+
+    @OptIn(PublicPreviewAPI::class)
+    private suspend fun stopLiveVoiceCoachInternal() {
+        val session = activeLiveSession
+        activeLiveSession = null
+        if (session != null) {
+            try {
+                session.stopAudioConversation()
+            } catch (_: Exception) {
+            }
+            try {
+                session.close()
+            } catch (_: Exception) {
             }
         }
     }
@@ -624,9 +813,198 @@ class LifePathViewModel(
     fun clearCoachHistory() {
         viewModelScope.launch {
             repository.clearCoachConversation(currentUserId)
+            _coachMessageSources.value = emptyMap()
             _coachError.value = null
             _snackbarMessage.value = "Conversation cleared"
         }
+    }
+
+    // --- FOCUS SPOTS (GOOGLE MAPS PLATFORM) ---
+
+    fun addFocusSpot(name: String, category: String, latitude: Double, longitude: Double, notes: String) {
+        viewModelScope.launch {
+            val newSpot = FocusSpot(
+                id = "spot_${UUID.randomUUID().toString().replace("-", "").take(10)}",
+                name = name.trim().ifBlank { "Focus Spot" },
+                category = category.trim().ifBlank { "Study Spot" },
+                latitude = latitude,
+                longitude = longitude,
+                notes = notes.trim()
+            )
+            preferences.saveFocusSpots(currentUserId, focusSpots.value + newSpot)
+            _snackbarMessage.value = "Focus spot pinned"
+        }
+    }
+
+    fun removeFocusSpot(spotId: String) {
+        viewModelScope.launch {
+            preferences.saveFocusSpots(currentUserId, focusSpots.value.filterNot { it.id == spotId })
+            _snackbarMessage.value = "Focus spot removed"
+        }
+    }
+
+    // --- OUTDOOR GPS TRACKING, EXTRACURRICULAR, NEARBY PLACES & AI ANALYSIS ---
+
+    fun startOutdoorTracking(context: Context, activityType: OutdoorActivityType, customTypeName: String = "") {
+        OutdoorTrackingService.start(context.applicationContext, activityType, customTypeName)
+    }
+
+    fun pauseOutdoorTracking(context: Context) {
+        OutdoorTrackingService.sendAction(context.applicationContext, OutdoorTrackingService.ACTION_PAUSE)
+    }
+
+    fun resumeOutdoorTracking(context: Context) {
+        OutdoorTrackingService.sendAction(context.applicationContext, OutdoorTrackingService.ACTION_RESUME)
+    }
+
+    fun cancelOutdoorTracking(context: Context) {
+        OutdoorTrackingService.sendAction(context.applicationContext, OutdoorTrackingService.ACTION_CANCEL)
+        _snackbarMessage.value = "Outdoor tracking cancelled"
+    }
+
+    fun finishAndSaveOutdoorTracking(
+        context: Context,
+        title: String,
+        locationLabel: String,
+        notes: String,
+        linkedGoalId: String?
+    ) {
+        val current = OutdoorTrackingStateHolder.sessionState.value
+        val endMillis = System.currentTimeMillis()
+        OutdoorTrackingService.sendAction(context.applicationContext, OutdoorTrackingService.ACTION_FINISH)
+        viewModelScope.launch {
+            val typeLabel = if (current.activityType == OutdoorActivityType.OTHER_OUTDOOR && current.customTypeName.isNotBlank()) {
+                current.customTypeName
+            } else {
+                current.activityType.label
+            }
+            repository.saveOutdoorActivity(
+                OutdoorActivityRecord(
+                    id = "",
+                    userId = currentUserId,
+                    recordKind = OutdoorRecordKind.GPS_OUTDOOR,
+                    activityType = current.activityType,
+                    customTypeName = current.customTypeName,
+                    title = title.trim().ifBlank { "$typeLabel Session" },
+                    startTimeMillis = if (current.startTimeMillis > 0L) current.startTimeMillis else endMillis,
+                    endTimeMillis = endMillis,
+                    dateEpochDay = LocalDate.now().toEpochDay(),
+                    durationSeconds = current.elapsedSeconds,
+                    distanceMeters = current.distanceMeters,
+                    avgSpeedKmh = current.avgSpeedKmh,
+                    avgPaceMinPerKm = current.avgPaceMinPerKm,
+                    routePoints = current.routePoints,
+                    locationLabel = locationLabel.trim(),
+                    notes = notes.trim(),
+                    completionStatus = OutdoorCompletionStatus.COMPLETED,
+                    linkedGoalId = linkedGoalId
+                )
+            )
+            _snackbarMessage.value = "Outdoor activity saved"
+        }
+    }
+
+    fun saveExtracurricularActivity(
+        existingId: String? = null,
+        title: String,
+        category: ExtracurricularCategory,
+        dateEpochDay: Long,
+        durationMinutes: Int,
+        locationLabel: String,
+        description: String,
+        attendanceStatus: AttendanceStatus,
+        notes: String,
+        linkedGoalId: String?
+    ) {
+        viewModelScope.launch {
+            val prev = existingId?.let { id -> outdoorActivities.value.firstOrNull { it.id == id } }
+            val now = System.currentTimeMillis()
+            val durationSec = durationMinutes.coerceIn(1, 1440) * 60L
+            repository.saveOutdoorActivity(
+                OutdoorActivityRecord(
+                    id = prev?.id ?: "",
+                    userId = currentUserId,
+                    recordKind = OutdoorRecordKind.EXTRACURRICULAR,
+                    activityType = OutdoorActivityType.OTHER_OUTDOOR,
+                    customTypeName = "",
+                    title = title.trim().ifBlank { category.label },
+                    extracurricularCategory = category,
+                    startTimeMillis = prev?.startTimeMillis ?: (now - durationSec * 1000L).coerceAtLeast(0L),
+                    endTimeMillis = prev?.endTimeMillis ?: now,
+                    dateEpochDay = dateEpochDay,
+                    durationSeconds = durationSec,
+                    distanceMeters = 0.0,
+                    avgSpeedKmh = 0.0,
+                    avgPaceMinPerKm = 0.0,
+                    routePoints = emptyList(),
+                    locationLabel = locationLabel.trim(),
+                    description = description.trim(),
+                    attendanceStatus = attendanceStatus,
+                    notes = notes.trim(),
+                    completionStatus = when (attendanceStatus) {
+                        AttendanceStatus.MISSED -> OutdoorCompletionStatus.CANCELLED
+                        else -> OutdoorCompletionStatus.COMPLETED
+                    },
+                    linkedGoalId = linkedGoalId,
+                    createdAtMillis = prev?.createdAtMillis ?: now
+                )
+            )
+            _snackbarMessage.value = if (prev == null) "Extracurricular activity saved" else "Activity updated"
+        }
+    }
+
+    fun deleteOutdoorActivity(activityId: String) {
+        viewModelScope.launch {
+            repository.deleteOutdoorActivity(currentUserId, activityId)
+            _snackbarMessage.value = "Activity record deleted"
+        }
+    }
+
+    fun runOutdoorAiAnalysis() {
+        viewModelScope.launch {
+            _outdoorAiAnalysisState.value = UiState.Loading
+            try {
+                val res = aiService.analyseOutdoorActivities(
+                    records = outdoorActivities.value,
+                    goals = goals.value,
+                    profile = userProfile.value
+                )
+                _outdoorAiAnalysisState.value = UiState.Success(res)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Outdoor AI analysis failed", e)
+                _outdoorAiAnalysisState.value = UiState.Error(e.localizedMessage ?: "Unable to analyze outdoor activities right now.")
+            }
+        }
+    }
+
+    fun discoverNearbyPlaces(lat: Double, lng: Double, category: NearbyDiscoveryCategory) {
+        viewModelScope.launch {
+            _nearbyDiscoveryState.value = UiState.Loading
+            try {
+                val result = NearbyPlacesHelper.searchNearby(lat, lng, category)
+                _nearbyDiscoveryState.value = UiState.Success(result)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _nearbyDiscoveryState.value = UiState.Error(e.localizedMessage ?: "Nearby search failed.")
+            }
+        }
+    }
+
+    fun clearNearbyDiscovery() {
+        _nearbyDiscoveryState.value = UiState.Idle
+    }
+
+    @OptIn(PublicPreviewAPI::class)
+    override fun onCleared() {
+        super.onCleared()
+        try {
+            activeLiveSession?.stopAudioConversation()
+        } catch (_: Exception) {
+        }
+        activeLiveSession = null
     }
 
     // --- REPORTS & PERFORMANCE ANALYSIS ---

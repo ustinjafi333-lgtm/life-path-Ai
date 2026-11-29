@@ -15,10 +15,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
@@ -45,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.domain.analytics.OutdoorMetricsEngine
 import com.example.domain.analytics.PerformanceAnalyticsEngine
 import com.example.domain.model.UiState
 import com.example.presentation.LifePathViewModel
@@ -65,11 +68,14 @@ import com.example.utils.DateFormatUtils
 fun ReportsScreen(
     viewModel: LifePathViewModel,
     isOnline: Boolean,
-    onReportClick: (String) -> Unit
+    onReportClick: (String) -> Unit,
+    onOpenOutdoorDashboard: () -> Unit = {},
+    onOpenOutdoorHistory: () -> Unit = {}
 ) {
     val tasks by viewModel.tasks.collectAsStateWithLifecycle()
     val activityLogs by viewModel.activityLogs.collectAsStateWithLifecycle()
     val focusRecords by viewModel.focusRecords.collectAsStateWithLifecycle()
+    val outdoorRecords by viewModel.outdoorActivities.collectAsStateWithLifecycle()
     val goals by viewModel.goals.collectAsStateWithLifecycle()
     val reports by viewModel.reports.collectAsStateWithLifecycle()
     val analysisState by viewModel.performanceAnalysisState.collectAsStateWithLifecycle()
@@ -85,6 +91,9 @@ fun ReportsScreen(
             focusRecords = focusRecords,
             periodDays = selectedPeriod
         )
+    }
+    val outdoorSummary = remember(outdoorRecords, selectedPeriod) {
+        OutdoorMetricsEngine.computePeriodSummary(outdoorRecords, selectedPeriod)
     }
 
     val ext = LocalLifePathColors.current
@@ -180,6 +189,45 @@ fun ReportsScreen(
                         Text("Goal Progress Breakdown", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(12.dp))
                         GoalProgressChart(goals = goals)
+                    }
+                }
+            }
+
+            // Outdoor & Extracurricular Summary Card
+            item {
+                LifePathCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Outdoor & Extracurricular ($selectedPeriod-Day)", style = MaterialTheme.typography.titleMedium)
+                        Icon(Icons.AutoMirrored.Rounded.DirectionsRun, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "${outdoorSummary.totalSessions} session(s) (${outdoorSummary.gpsSessionsCount} GPS, ${outdoorSummary.extracurricularCount} extracurricular) • ${OutdoorMetricsEngine.formatDistanceKm(outdoorSummary.totalDistanceMeters)} est. • ${outdoorSummary.totalDurationSeconds / 60} min active",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(
+                            onClick = onOpenOutdoorHistory,
+                            modifier = Modifier.weight(1f).testTag("reports_open_outdoor_history")
+                        ) {
+                            Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("History")
+                        }
+                        FilledTonalButton(
+                            onClick = onOpenOutdoorDashboard,
+                            modifier = Modifier.weight(1f).testTag("reports_open_outdoor_ai")
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Outdoor AI")
+                        }
                     }
                 }
             }
