@@ -1,6 +1,8 @@
 package com.example.data.remote
 
 import android.util.Log
+import com.example.BuildConfig
+import com.example.data.ai.security.LogRedactor
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -31,22 +33,22 @@ fun handleFirestoreError(exception: Throwable, operationType: OperationType, pat
     val providerInfoList = currentUser?.providerData?.map { provider ->
         JSONObject().apply {
             put("providerId", provider.providerId)
-            put("email", provider.email)
         }
     } ?: emptyList()
 
     val authInfoJson = JSONObject().apply {
-        put("userId", currentUser?.uid)
-        put("email", currentUser?.email)
+        put("signedIn", currentUser != null)
+        if (BuildConfig.DEBUG) {
+            put("userId", currentUser?.uid)
+        }
         put("emailVerified", currentUser?.isEmailVerified)
-        put("tenantId", currentUser?.tenantId)
         put("providerInfo", JSONArray(providerInfoList))
     }
 
     val errorInfoJson = JSONObject().apply {
-        put("error", rootError.message ?: rootError.toString())
+        put("error", LogRedactor.sanitizeThrowable(rootError, "Firestore operation failed"))
         put("operationType", operationType.value)
-        put("path", path)
+        put("path", LogRedactor.sanitize(path))
         put("authInfo", authInfoJson)
     }
 

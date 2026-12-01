@@ -40,6 +40,20 @@ service cloud.firestore {
       return p in ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
     }
 
+    function hasNoCredentialFields(data) {
+      return !('apiKey' in data) &&
+             !('accessToken' in data) &&
+             !('refreshToken' in data) &&
+             !('idToken' in data) &&
+             !('secret' in data) &&
+             !('secrets' in data) &&
+             !('ciphertext' in data) &&
+             !('encryptedPayload' in data) &&
+             !('authHeaderValue' in data) &&
+             !('password' in data) &&
+             !('cookies' in data);
+    }
+
     // --- ENTITY VALIDATION BLUEPRINTS ---
 
     function isValidUserProfile(data, userId) {
@@ -194,6 +208,43 @@ service cloud.firestore {
              data.notes is string && data.notes.size() <= 1000 &&
              data.completionStatus in ['COMPLETED', 'PAUSED', 'CANCELLED'] &&
              (!('linkedGoalId' in data) || (data.linkedGoalId is string && data.linkedGoalId.size() <= 128)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAiConnection(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             hasNoCredentialFields(data) &&
+             data.providerType in ['GEMINI', 'OPENAI', 'ANTHROPIC', 'OPENAI_COMPATIBLE', 'LOCAL_ON_DEVICE', 'LOCAL_LAN'] &&
+             data.authMethod in ['PLATFORM_MANAGED', 'API_KEY', 'OAUTH_PKCE', 'CUSTOM_HEADER', 'NONE'] &&
+             data.executionMode in ['BACKEND_PROXY', 'DEVICE_DIRECT', 'LOCAL_ON_DEVICE', 'LOCAL_LAN'] &&
+             data.storageLocation in ['BACKEND_ENCRYPTED', 'DEVICE_KEYSTORE', 'NONE'] &&
+             data.status in ['UNVERIFIED', 'CONNECTED', 'ERROR', 'EXPIRED'] &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('endpointUrl' in data) || (
+               data.endpointUrl is string &&
+               data.endpointUrl.size() <= 500 &&
+               (data.endpointUrl.size() == 0 || data.executionMode != 'BACKEND_PROXY' || data.endpointUrl.matches('^https://.*'))
+             )) &&
+             data.selectedModel is string && data.selectedModel.size() <= 120 &&
+             (!('customAuthHeaderName' in data) || (data.customAuthHeaderName is string && data.customAuthHeaderName.size() <= 64)) &&
+             data.secretKeyHint is string && data.secretKeyHint.size() <= 32 &&
+             data.isDefault is bool &&
+             data.lastTestedAtMillis is int && data.lastTestedAtMillis >= 0 &&
+             data.lastErrorSummary is string && data.lastErrorSummary.size() <= 300 &&
+             (!('capabilities' in data) || (data.capabilities is map && data.capabilities.size() <= 12)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAiPreferences(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             hasNoCredentialFields(data) &&
+             (!('defaultConnectionId' in data) || (data.defaultConnectionId is string && data.defaultConnectionId.size() <= 128)) &&
+             (!('fallbackConnectionIds' in data) || isValidStringList(data.fallbackConnectionIds, 3)) &&
+             data.allowAutomaticFallback is bool &&
+             data.preferLocalForPrivacy is bool &&
+             (!('coachModeModels' in data) || (data.coachModeModels is map && data.coachModeModels.size() <= 6)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -502,6 +553,93 @@ service cloud.firestore {
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(activityId);
+      }
+
+      // AI Provider Connection Metadata (Secrets strictly excluded)
+      match /ai_connections/{connectionId} {
+        allow get: if isOwner(userId) && isValidId(connectionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(connectionId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'providerType', 'authMethod', 'executionMode',
+                           'storageLocation', 'status', 'displayName', 'selectedModel',
+                           'secretKeyHint', 'isDefault', 'lastTestedAtMillis',
+                           'lastErrorSummary', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'providerType', 'authMethod', 'executionMode',
+                           'storageLocation', 'status', 'displayName', 'endpointUrl',
+                           'selectedModel', 'customAuthHeaderName', 'secretKeyHint',
+                           'capabilities', 'isDefault', 'lastTestedAtMillis',
+                           'lastErrorSummary', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidAiConnection(incoming(), userId);
+
+        allow update: if isValidAiConnection(incoming(), userId) &&
+                         isOwner(userId) &&
+                         isValidId(connectionId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'providerType', 'authMethod', 'executionMode',
+                           'storageLocation', 'status', 'displayName', 'endpointUrl',
+                           'selectedModel', 'customAuthHeaderName', 'secretKeyHint',
+                           'capabilities', 'isDefault', 'lastTestedAtMillis',
+                           'lastErrorSummary', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(connectionId);
+      }
+
+      // Encrypted AI Credentials (Server/Admin SDK ONLY — zero client access)
+      match /ai_connection_secrets/{connectionId} {
+        allow read, write: if false;
+      }
+
+      // Ephemeral OAuth PKCE/State Verification (Server/Admin SDK ONLY)
+      match /ai_oauth_states/{stateId} {
+        allow read, write: if false;
+      }
+
+      // User AI Routing Preferences
+      match /ai_preferences/{prefId} {
+        allow get: if isOwner(userId) && isValidId(prefId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(prefId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'allowAutomaticFallback', 'preferLocalForPrivacy',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'defaultConnectionId', 'fallbackConnectionIds',
+                           'allowAutomaticFallback', 'preferLocalForPrivacy', 'coachModeModels',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidAiPreferences(incoming(), userId);
+
+        allow update: if isValidAiPreferences(incoming(), userId) &&
+                         isOwner(userId) &&
+                         isValidId(prefId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'defaultConnectionId', 'fallbackConnectionIds',
+                           'allowAutomaticFallback', 'preferLocalForPrivacy', 'coachModeModels',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(prefId);
+      }
+
+      // AI Usage & Rate-Limit Counters (Owner read-only; backend Admin SDK writes only)
+      match /ai_usage/{periodKey} {
+        allow get: if isOwner(userId) && isValidId(periodKey);
+        allow list: if isOwner(userId);
+        allow write: if false;
       }
     }
   }

@@ -407,10 +407,47 @@ data class IntegrationStatusItem(
     val status: IntegrationState
 )
 
-enum class CoachModelMode(val label: String, val modelName: String) {
-    BALANCED("Balanced", "gemini-3.8-flash"),
-    FAST("Fast", "gemini-3.5-flash-lite"),
-    DEEP("Deep Coach", "gemini-4-argon")
+enum class CoachModelMode(
+    val label: String,
+    val modelName: String,
+    val zaiModelName: String = "glm-4.5"
+) {
+    BALANCED("Balanced", "gemini-3.5-flash-lite", "glm-4.5"),
+    FAST("Fast", "gemini-3.5-flash-lite", "glm-4.5-air"),
+    DEEP("Deep Coach", "gemini-3.6-flash", "glm-4.5")
+}
+
+enum class AiBackendProvider(val wireValue: String, val label: String) {
+    AUTO("auto", "Auto (Server Default)"),
+    ZAI("zai", "Z.AI GLM-4.5"),
+    GEMINI("gemini", "Google Gemini");
+
+    companion object {
+        fun fromWireValue(raw: String?): AiBackendProvider =
+            entries.firstOrNull {
+                it.wireValue.equals(raw?.trim(), ignoreCase = true) ||
+                    it.name.equals(raw?.trim(), ignoreCase = true)
+            } ?: AUTO
+    }
+}
+
+enum class DirectAiProvider(val wireValue: String, val label: String) {
+    GEMINI("gemini", "Google Gemini"),
+    OPENAI_COMPATIBLE("openai_compatible", "Z.AI / OpenAI-Compatible");
+
+    companion object {
+        fun fromWireValue(raw: String?): DirectAiProvider =
+            entries.firstOrNull {
+                it.wireValue.equals(raw?.trim(), ignoreCase = true) ||
+                    it.name.equals(raw?.trim(), ignoreCase = true)
+            } ?: GEMINI
+    }
+}
+
+interface LiveVoiceSession : AutoCloseable {
+    fun startAudioConversation()
+    fun stopAudioConversation()
+    override fun close()
 }
 
 data class GroundedSource(

@@ -211,6 +211,98 @@
         "locationLabel", "description", "attendanceStatus", "notes",
         "completionStatus", "createdAt", "updatedAt"
       ]
+    },
+    "AiConnection": {
+      "title": "AiConnection",
+      "description": "User-owned AI provider connection metadata (credentials strictly excluded).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "providerType": { "type": "string", "enum": ["GEMINI", "OPENAI", "ANTHROPIC", "OPENAI_COMPATIBLE", "LOCAL_ON_DEVICE", "LOCAL_LAN"] },
+        "authMethod": { "type": "string", "enum": ["PLATFORM_MANAGED", "API_KEY", "OAUTH_PKCE", "CUSTOM_HEADER", "NONE"] },
+        "executionMode": { "type": "string", "enum": ["BACKEND_PROXY", "DEVICE_DIRECT", "LOCAL_ON_DEVICE", "LOCAL_LAN"] },
+        "storageLocation": { "type": "string", "enum": ["BACKEND_ENCRYPTED", "DEVICE_KEYSTORE", "NONE"] },
+        "status": { "type": "string", "enum": ["UNVERIFIED", "CONNECTED", "ERROR", "EXPIRED"] },
+        "displayName": { "type": "string" },
+        "endpointUrl": { "type": "string" },
+        "selectedModel": { "type": "string" },
+        "customAuthHeaderName": { "type": "string" },
+        "secretKeyHint": { "type": "string" },
+        "capabilities": { "type": "object" },
+        "isDefault": { "type": "boolean" },
+        "lastTestedAtMillis": { "type": "integer" },
+        "lastErrorSummary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "providerType", "authMethod", "executionMode",
+        "storageLocation", "status", "displayName", "selectedModel",
+        "secretKeyHint", "isDefault", "lastTestedAtMillis",
+        "lastErrorSummary", "createdAt", "updatedAt"
+      ]
+    },
+    "AiConnectionSecret": {
+      "title": "AiConnectionSecret",
+      "description": "Backend-encrypted AI credential ciphertext (Admin SDK only; denied in firestore.rules).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "connectionId": { "type": "string" },
+        "keyVersion": { "type": "integer" },
+        "algorithm": { "type": "string" },
+        "iv": { "type": "string" },
+        "authTag": { "type": "string" },
+        "ciphertext": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "connectionId", "keyVersion", "algorithm", "iv", "authTag", "ciphertext", "updatedAt"]
+    },
+    "AiOAuthState": {
+      "title": "AiOAuthState",
+      "description": "Server-only OAuth PKCE state and verifier record (Admin SDK only; denied in firestore.rules).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "connectionId": { "type": "string" },
+        "providerType": { "type": "string" },
+        "stateHash": { "type": "string" },
+        "pkceVerifierCiphertext": { "type": "string" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "connectionId", "providerType", "stateHash", "pkceVerifierCiphertext", "expiresAt", "createdAt"]
+    },
+    "AiPreferences": {
+      "title": "AiPreferences",
+      "description": "User-owned default AI connection and routing preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "defaultConnectionId": { "type": "string" },
+        "fallbackConnectionIds": { "type": "array" },
+        "allowAutomaticFallback": { "type": "boolean" },
+        "preferLocalForPrivacy": { "type": "boolean" },
+        "coachModeModels": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "allowAutomaticFallback", "preferLocalForPrivacy", "createdAt", "updatedAt"]
+    },
+    "AiUsage": {
+      "title": "AiUsage",
+      "description": "Backend-written per-user AI request/token usage and rate-limit summary (client read-only).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "periodKey": { "type": "string" },
+        "requestCount": { "type": "integer" },
+        "inputTokens": { "type": "integer" },
+        "outputTokens": { "type": "integer" },
+        "errorCount": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "periodKey", "requestCount", "inputTokens", "outputTokens", "errorCount", "updatedAt"]
     }
   },
   "firestore": {
@@ -253,6 +345,26 @@
     "/users/{userId}/outdoor_activities/{activityId}": {
       "schema": { "$ref": "#/entities/OutdoorActivity" },
       "description": "User-owned GPS outdoor activity sessions and manual extracurricular records."
+    },
+    "/users/{userId}/ai_connections/{connectionId}": {
+      "schema": { "$ref": "#/entities/AiConnection" },
+      "description": "Owner-scoped non-secret AI provider connection metadata."
+    },
+    "/users/{userId}/ai_connection_secrets/{connectionId}": {
+      "schema": { "$ref": "#/entities/AiConnectionSecret" },
+      "description": "Server-only AES-256-GCM encrypted AI credentials (clients denied)."
+    },
+    "/users/{userId}/ai_oauth_states/{stateId}": {
+      "schema": { "$ref": "#/entities/AiOAuthState" },
+      "description": "Server-only ephemeral OAuth PKCE state (clients denied)."
+    },
+    "/users/{userId}/ai_preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/AiPreferences" },
+      "description": "User-owned AI routing, fallback, and privacy preferences."
+    },
+    "/users/{userId}/ai_usage/{periodKey}": {
+      "schema": { "$ref": "#/entities/AiUsage" },
+      "description": "Owner-readable, backend-written AI usage counters."
     }
   }
 }

@@ -1,5 +1,12 @@
 node_modules/
-firebase-debug.log
-firebase-debug.*.log
+firebase-debug.log*
+firestore-debug.log*
 .env
-.env.local
+.env.*
+!.env.example
+.secret.local
+functions/.secret.local
+functions/.env
+functions/.env.*
+!functions/.env.example
+!functions/.secret.local.example

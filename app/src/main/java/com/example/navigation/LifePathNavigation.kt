@@ -41,6 +41,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.data.remote.AuthSession
+import com.example.di.AppContainer
 import com.example.presentation.LifePathViewModel
 import com.example.presentation.auth.ForgotPasswordScreen
 import com.example.presentation.auth.LoginScreen
@@ -131,28 +133,45 @@ private val mainTabs = listOf(
 
 @Composable
 fun LifePathRootApp() {
+    val context = LocalContext.current
+    val preferences = remember { AppContainer.getInstance(context).preferences }
     val firebaseAuth = remember { runCatching { Firebase.auth }.getOrNull() }
-    var currentUser by remember { mutableStateOf<FirebaseUser?>(firebaseAuth?.currentUser) }
+    var firebaseUser by remember { mutableStateOf<FirebaseUser?>(firebaseAuth?.currentUser) }
+    val savedGuestId by preferences.guestUserId.collectAsStateWithLifecycle(initialValue = null)
 
     DisposableEffect(firebaseAuth) {
         val auth = firebaseAuth ?: return@DisposableEffect onDispose {}
         val listener = FirebaseAuth.AuthStateListener { state ->
-            currentUser = state.currentUser
+            firebaseUser = state.currentUser
         }
         auth.addAuthStateListener(listener)
         onDispose { auth.removeAuthStateListener(listener) }
     }
 
-    val user = currentUser
-    if (user == null) {
+    val activeSession: AuthSession? = when {
+        firebaseUser != null -> AuthSession(
+            uid = firebaseUser!!.uid,
+            displayName = firebaseUser!!.displayName?.ifBlank { "LifePath Member" } ?: "LifePath Member",
+            email = firebaseUser!!.email ?: ""
+        )
+        !savedGuestId.isNullOrBlank() -> AuthSession(
+            uid = savedGuestId!!,
+            displayName = "Guest Member",
+            email = "guest@lifepath.ai",
+            isGuest = true
+        )
+        else -> null
+    }
+
+    if (activeSession == null) {
         AuthNavFlow(
             onAuthResolved = {
-                currentUser = Firebase.auth.currentUser
+                firebaseUser = Firebase.auth.currentUser
             }
         )
     } else {
-        key(user.uid) {
-            AuthenticatedLifePathApp(user = user)
+        key(activeSession.uid) {
+            AuthenticatedLifePathApp(session = activeSession)
         }
     }
 }
@@ -213,15 +232,15 @@ private fun AuthNavFlow(
 }
 
 @Composable
-private fun AuthenticatedLifePathApp(user: FirebaseUser) {
+private fun AuthenticatedLifePathApp(session: AuthSession) {
     val context = LocalContext.current
     val viewModel: LifePathViewModel = viewModel(
-        key = user.uid,
+        key = session.uid,
         factory = LifePathViewModel.provideFactory(
             context = context,
-            userId = user.uid,
-            displayName = user.displayName ?: "LifePath Member",
-            email = user.email ?: ""
+            userId = session.uid,
+            displayName = session.displayName,
+            email = session.email
         )
     )
 
@@ -233,7 +252,7 @@ private fun AuthenticatedLifePathApp(user: FirebaseUser) {
 
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
-    var checkedInitialOnboarding by remember(user.uid) { mutableStateOf(false) }
+    var checkedInitialOnboarding by remember(session.uid) { mutableStateOf(false) }
 
     LaunchedEffect(snackbarMessage) {
         snackbarMessage?.let { msg ->
@@ -343,7 +362,8 @@ private fun AuthenticatedLifePathApp(user: FirebaseUser) {
             composable(Routes.COACH) {
                 AICoachScreen(
                     viewModel = viewModel,
-                    isOnline = isOnline
+                    isOnline = isOnline,
+                    onOpenSettings = { navController.navigate(Routes.SETTINGS) }
                 )
             }
 

@@ -8,6 +8,9 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -280,6 +283,51 @@ interface OutdoorActivityDao {
     suspend fun clearAllForUser(userId: String)
 }
 
+@Dao
+interface AiConnectionDao {
+    @Query("SELECT * FROM ai_connections WHERE userId = :userId AND deleted = 0 ORDER BY isDefault DESC, updatedAt DESC")
+    fun observeConnections(userId: String): Flow<List<AiConnectionEntity>>
+
+    @Query("SELECT * FROM ai_connections WHERE userId = :userId AND deleted = 0 ORDER BY isDefault DESC, updatedAt DESC")
+    suspend fun getConnections(userId: String): List<AiConnectionEntity>
+
+    @Query("SELECT * FROM ai_connections WHERE userId = :userId AND id = :id LIMIT 1")
+    suspend fun getConnection(userId: String, id: String): AiConnectionEntity?
+
+    @Query("SELECT * FROM ai_connections WHERE userId = :userId AND deleted = 0 AND isDefault = 1 LIMIT 1")
+    suspend fun getDefaultConnection(userId: String): AiConnectionEntity?
+
+    @Query("SELECT * FROM ai_connections WHERE userId = :userId AND syncState != 'SYNCED'")
+    suspend fun getPendingSync(userId: String): List<AiConnectionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(connection: AiConnectionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(connections: List<AiConnectionEntity>)
+
+    @Query("UPDATE ai_connections SET isDefault = 0 WHERE userId = :userId AND id != :activeId")
+    suspend fun clearDefaultExcept(userId: String, activeId: String)
+
+    @Query("UPDATE ai_connections SET isDefault = 1, updatedAt = :updatedAt, syncState = 'PENDING' WHERE userId = :userId AND id = :connectionId")
+    suspend fun markDefault(userId: String, connectionId: String, updatedAt: Long)
+
+    @Transaction
+    suspend fun setDefaultConnection(userId: String, connectionId: String, updatedAt: Long) {
+        clearDefaultExcept(userId, connectionId)
+        markDefault(userId, connectionId, updatedAt)
+    }
+
+    @Query("UPDATE ai_connections SET deleted = 1, syncState = 'PENDING', updatedAt = :updatedAt WHERE userId = :userId AND id = :id")
+    suspend fun markDeleted(userId: String, id: String, updatedAt: Long)
+
+    @Query("DELETE FROM ai_connections WHERE userId = :userId AND id = :id")
+    suspend fun hardDelete(userId: String, id: String)
+
+    @Query("DELETE FROM ai_connections WHERE userId = :userId")
+    suspend fun clearAllForUser(userId: String)
+}
+
 @Database(
     entities = [
         UserEntity::class,
@@ -291,9 +339,10 @@ interface OutdoorActivityDao {
         FocusRecordEntity::class,
         CoachMessageEntity::class,
         ReportEntity::class,
-        OutdoorActivityEntity::class
+        OutdoorActivityEntity::class,
+        AiConnectionEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class LifePathDatabase : RoomDatabase() {
@@ -307,10 +356,43 @@ abstract class LifePathDatabase : RoomDatabase() {
     abstract fun coachMessageDao(): CoachMessageDao
     abstract fun reportDao(): ReportDao
     abstract fun outdoorActivityDao(): OutdoorActivityDao
+    abstract fun aiConnectionDao(): AiConnectionDao
 
     companion object {
         @Volatile
         private var INSTANCE: LifePathDatabase? = null
+
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ai_connections` (
+                        `id` TEXT NOT NULL,
+                        `userId` TEXT NOT NULL,
+                        `providerType` TEXT NOT NULL,
+                        `authMethod` TEXT NOT NULL,
+                        `displayName` TEXT NOT NULL,
+                        `endpointUrl` TEXT,
+                        `selectedModel` TEXT NOT NULL,
+                        `customAuthHeaderName` TEXT,
+                        `secretKeyHint` TEXT NOT NULL,
+                        `storageLocation` TEXT NOT NULL,
+                        `executionMode` TEXT NOT NULL,
+                        `capabilitiesJson` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `isDefault` INTEGER NOT NULL,
+                        `lastTestedAtMillis` INTEGER NOT NULL,
+                        `lastErrorSummary` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        `syncState` TEXT NOT NULL,
+                        `deleted` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
 
         fun getInstance(context: Context): LifePathDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -318,7 +400,7 @@ abstract class LifePathDatabase : RoomDatabase() {
                     context.applicationContext,
                     LifePathDatabase::class.java,
                     "lifepath_ai.db"
-                ).fallbackToDestructiveMigration(dropAllTables = true).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_2_3).build().also { INSTANCE = it }
             }
         }
     }

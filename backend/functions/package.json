@@ -1,17 +1,17 @@
 {
   "name": "lifepath-ai-functions",
-  "description": "LifePath AI Firebase Cloud Functions Gen 2 backend (Node.js 22 + @google/genai)",
+  "description": "LifePath AI Firebase Cloud Functions Gen 2 backend (Node.js 22 + Gemini API)",
   "version": "1.0.0",
   "main": "index.js",
   "engines": {
     "node": "22"
   },
   "scripts": {
-    "serve": "firebase emulators:start --only functions,firestore",
-    "deploy": "firebase deploy --only functions"
+    "serve": "npx -y firebase-tools@latest emulators:start --only functions,firestore --project lifepath-ai-d1f72",
+    "test": "node --test test/*.test.js",
+    "deploy": "npx -y firebase-tools@latest deploy --only functions --project lifepath-ai-d1f72"
   },
   "dependencies": {
-    "@google/genai": "^1.0.0",
     "firebase-admin": "^13.0.0",
     "firebase-functions": "^6.3.0"
   }

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.LockReset
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -67,7 +68,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
+import com.example.data.remote.GOOGLE_CONFIG_MISSING
 import com.example.data.remote.onGoogleSignInClicked
+import com.example.data.remote.signInAsGuest
 import com.example.ui.components.LifePathCard
 import com.example.ui.theme.LocalLifePathColors
 
@@ -128,9 +131,134 @@ fun GoogleAuthButton(
                 modifier = Modifier.size(20.dp)
             )
             Spacer(Modifier.width(10.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge)
+            Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         }
     }
+}
+
+@Composable
+fun GuestAuthButton(
+    onAuthSuccess: () -> Unit,
+    onError: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    testTagName: String = "guest_sign_in_button"
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isLoading by remember { mutableStateOf(false) }
+
+    OutlinedButton(
+        onClick = {
+            isLoading = true
+            signInAsGuest(
+                context = context,
+                onSuccess = {
+                    isLoading = false
+                    onAuthSuccess()
+                },
+                onError = { err ->
+                    isLoading = false
+                    onError(err)
+                },
+                scope = scope
+            )
+        },
+        enabled = !isLoading,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(50.dp)
+            .testTag(testTagName),
+        shape = MaterialTheme.shapes.medium
+    ) {
+        if (isLoading) {
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(10.dp))
+            Text("Starting guest session...")
+        } else {
+            Icon(Icons.Rounded.AccountCircle, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Continue as Guest (Instant Access)", style = MaterialTheme.typography.titleSmall)
+        }
+    }
+}
+
+@Composable
+fun GoogleConfigDialog(
+    onDismiss: () -> Unit,
+    onContinueAsGuest: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Google Sign-In Setup")
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Google Sign-In requires your Firebase project to be linked with this app's debug certificate.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Text(
+                            text = "Debug Keystore SHA-1 Fingerprint:",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "F5:EA:54:F7:AA:C3:8F:01:A2:25:E6:12:F1:5C:34:1B:9F:9D:41:48",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Package Name: com.aistudio.lifepathai.k7m2vx",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Text(
+                    text = "Steps to enable live Google Sign-In:\n" +
+                        "1. Open Firebase Console > Project Settings > Your Apps.\n" +
+                        "2. Add the SHA-1 fingerprint shown above.\n" +
+                        "3. Download google-services.json into your app/ folder.\n" +
+                        "4. Enable 'Google' in Firebase Auth > Sign-in method.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "You can tap 'Continue as Guest' to enter immediately and use all features (Goals, Planner, AI Coach, Gemini AI) right now!",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = onContinueAsGuest) {
+                Text("Continue as Guest")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        }
+    )
 }
 
 // SCREEN 2: WelcomeScreen
@@ -140,7 +268,20 @@ fun WelcomeScreen(
     onNavigateToSignUp: () -> Unit,
     onAuthSuccess: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showConfigDialog by remember { mutableStateOf(false) }
+
+    if (showConfigDialog) {
+        GoogleConfigDialog(
+            onDismiss = { showConfigDialog = false },
+            onContinueAsGuest = {
+                showConfigDialog = false
+                signInAsGuest(context, onAuthSuccess, { errorMessage = it }, scope)
+            }
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -221,18 +362,23 @@ fun WelcomeScreen(
             )
 
             errorMessage?.let { msg ->
-                Spacer(Modifier.height(14.dp))
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = msg,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(12.dp)
-                    )
+                if (msg == GOOGLE_CONFIG_MISSING) {
+                    showConfigDialog = true
+                    errorMessage = null
+                } else {
+                    Spacer(Modifier.height(14.dp))
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
                 }
             }
 
@@ -241,9 +387,24 @@ fun WelcomeScreen(
             GoogleAuthButton(
                 label = "Continue with Google",
                 onAuthSuccess = onAuthSuccess,
-                onAuthError = { errorMessage = it },
+                onAuthError = { err ->
+                    if (err == GOOGLE_CONFIG_MISSING) {
+                        showConfigDialog = true
+                    } else {
+                        errorMessage = err
+                    }
+                },
                 testTagName = "welcome_google_button"
             )
+
+            Spacer(Modifier.height(10.dp))
+
+            GuestAuthButton(
+                onAuthSuccess = onAuthSuccess,
+                onError = { errorMessage = it },
+                testTagName = "welcome_guest_button"
+            )
+
             Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -316,7 +477,20 @@ fun LoginScreen(
     onNavigateToForgotPassword: () -> Unit,
     onAuthSuccess: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showConfigDialog by remember { mutableStateOf(false) }
+
+    if (showConfigDialog) {
+        GoogleConfigDialog(
+            onDismiss = { showConfigDialog = false },
+            onContinueAsGuest = {
+                showConfigDialog = false
+                signInAsGuest(context, onAuthSuccess, { errorMessage = it }, scope)
+            }
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -370,52 +544,48 @@ fun LoginScreen(
 
                 Spacer(Modifier.height(24.dp))
 
-                LifePathCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = null,
-                            tint = LocalLifePathColors.current.success,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Google Sign-In Provider: Active",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "Secured with Jetpack Credential Manager and Firebase Authentication. Your records are isolated strictly to your account.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
                 errorMessage?.let { msg ->
-                    Spacer(Modifier.height(14.dp))
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = msg,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(12.dp)
-                        )
+                    if (msg == GOOGLE_CONFIG_MISSING) {
+                        showConfigDialog = true
+                        errorMessage = null
+                    } else {
+                        Spacer(Modifier.height(14.dp))
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
                     }
                 }
 
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(16.dp))
 
                 GoogleAuthButton(
                     label = "Sign in with Google",
                     onAuthSuccess = onAuthSuccess,
-                    onAuthError = { errorMessage = it },
+                    onAuthError = { err ->
+                        if (err == GOOGLE_CONFIG_MISSING) {
+                            showConfigDialog = true
+                        } else {
+                            errorMessage = err
+                        }
+                    },
                     testTagName = "login_google_button"
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                GuestAuthButton(
+                    onAuthSuccess = onAuthSuccess,
+                    onError = { errorMessage = it },
+                    testTagName = "login_guest_button"
                 )
 
                 Spacer(Modifier.height(16.dp))
@@ -450,7 +620,20 @@ fun SignUpScreen(
     onNavigateToLogin: () -> Unit,
     onAuthSuccess: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showConfigDialog by remember { mutableStateOf(false) }
+
+    if (showConfigDialog) {
+        GoogleConfigDialog(
+            onDismiss = { showConfigDialog = false },
+            onContinueAsGuest = {
+                showConfigDialog = false
+                signInAsGuest(context, onAuthSuccess, { errorMessage = it }, scope)
+            }
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -515,18 +698,23 @@ fun SignUpScreen(
                 }
 
                 errorMessage?.let { msg ->
-                    Spacer(Modifier.height(14.dp))
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = msg,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(12.dp)
-                        )
+                    if (msg == GOOGLE_CONFIG_MISSING) {
+                        showConfigDialog = true
+                        errorMessage = null
+                    } else {
+                        Spacer(Modifier.height(14.dp))
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
                     }
                 }
 
@@ -535,8 +723,22 @@ fun SignUpScreen(
                 GoogleAuthButton(
                     label = "Create Account with Google",
                     onAuthSuccess = onAuthSuccess,
-                    onAuthError = { errorMessage = it },
+                    onAuthError = { err ->
+                        if (err == GOOGLE_CONFIG_MISSING) {
+                            showConfigDialog = true
+                        } else {
+                            errorMessage = err
+                        }
+                    },
                     testTagName = "signup_google_button"
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                GuestAuthButton(
+                    onAuthSuccess = onAuthSuccess,
+                    onError = { errorMessage = it },
+                    testTagName = "signup_guest_button"
                 )
 
                 Spacer(Modifier.height(16.dp))
@@ -664,11 +866,11 @@ fun ForgotPasswordScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("Email/Password Auth Status: Not Configured", style = MaterialTheme.typography.titleSmall)
+                        Text("Google Sign-In Account", style = MaterialTheme.typography.titleSmall)
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "This environment provisions Google Sign-In exclusively. To enable standalone Email/Password reset flows in production, enable the Email/Password provider in your Firebase Console.",
+                        text = "Your LifePath AI goals and records are securely linked with your Google credentials or your local guest account.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -702,7 +702,7 @@ fun OutdoorDashboardScreen(
                     when (val aState = aiAnalysisState) {
                         UiState.Idle -> {
                             Text(
-                                text = "Tap Analyze for Gemini to review your real saved GPS sessions, pace trends, consistency, and extracurricular participation.",
+                                text = "Tap Analyze for Gemini AI to review your real saved GPS sessions, pace trends, consistency, and extracurricular participation.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

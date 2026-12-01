@@ -11,4 +11,5 @@
     <string name="wellness_disclaimer">LifePath AI is a personal tracking and general wellness tool, not a substitute for professional medical or nutritional advice.</string>
     <string name="offline_ai_notice">Internet connection required for Gemini AI coaching features. Local goals and planner remain available offline.</string>
     <string name="usage_permission_rationale">Optional Usage Access lets LifePath AI display your device screen-time summary to support mindful focus. LifePath AI never monitors apps secretly and you can log sessions manually instead.</string>
+    <string name="default_web_client_id" translatable="false">AI_STUDIO_CLIENT_ID_PLACEHOLDER</string>
 </resources>

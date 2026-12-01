@@ -35,13 +35,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material3.AlertDialog
@@ -95,7 +95,8 @@ import com.example.utils.AudioRecorderHelper
 @Composable
 fun AICoachScreen(
     viewModel: LifePathViewModel,
-    isOnline: Boolean
+    isOnline: Boolean,
+    onOpenSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val messages by viewModel.coachMessages.collectAsStateWithLifecycle()
@@ -103,6 +104,8 @@ fun AICoachScreen(
     val streamingSources by viewModel.coachStreamingSources.collectAsStateWithLifecycle()
     val messageSources by viewModel.coachMessageSources.collectAsStateWithLifecycle()
     val coachError by viewModel.coachError.collectAsStateWithLifecycle()
+    val coachErrorIsConfig by viewModel.coachErrorIsConfig.collectAsStateWithLifecycle()
+    val isSending by viewModel.isSendingCoachMessage.collectAsStateWithLifecycle()
     val modelMode by viewModel.coachModelMode.collectAsStateWithLifecycle()
     val searchGroundingEnabled by viewModel.coachSearchGroundingEnabled.collectAsStateWithLifecycle()
     val isTranscribing by viewModel.isTranscribingAudio.collectAsStateWithLifecycle()
@@ -250,7 +253,7 @@ fun AICoachScreen(
                     leadingIcon = {
                         Icon(Icons.Rounded.TravelExplore, contentDescription = null, modifier = Modifier.size(16.dp))
                     },
-                    label = { Text("Google Search") },
+                    label = { Text("Study Resources") },
                     modifier = Modifier.testTag("coach_search_grounding_chip")
                 )
                 CoachModelMode.entries.forEach { mode ->
@@ -268,15 +271,34 @@ fun AICoachScreen(
                     color = MaterialTheme.colorScheme.errorContainer,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .testTag("coach_error_banner"),
                     shape = MaterialTheme.shapes.small
                 ) {
-                    Text(
-                        text = coachError ?: "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(12.dp)
-                    )
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = coachError ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            if (coachErrorIsConfig) {
+                                TextButton(onClick = onOpenSettings) {
+                                    Text("Open Settings")
+                                }
+                            } else if (messages.lastOrNull()?.sender == CoachSender.USER && !isSending) {
+                                TextButton(onClick = { viewModel.retryLastCoachMessage() }) {
+                                    Text("Retry")
+                                }
+                            }
+                            TextButton(onClick = { viewModel.dismissCoachError() }) {
+                                Text("Dismiss")
+                            }
+                        }
+                    }
                 }
             }
 
@@ -291,7 +313,7 @@ fun AICoachScreen(
                     EmptyStateView(
                         icon = Icons.Rounded.AutoAwesome,
                         title = "LifePath AI Personal Coach",
-                        subtitle = "Chat by text, tap the microphone to transcribe your voice, toggle Google Search for up-to-date learning resources, or tap Live Voice for a real-time conversation."
+                        subtitle = "Chat by text, tap the microphone to dictate, or toggle Study Resources for grounded learning recommendations powered by Z.AI GLM-4.5 & Gemini AI."
                     )
                 }
             } else {
@@ -344,11 +366,11 @@ fun AICoachScreen(
                 quickPrompts.forEach { prompt ->
                     AssistChip(
                         onClick = {
-                            if (isOnline && streamingText == null) {
+                            if (isOnline && !isSending && streamingText == null) {
                                 viewModel.sendCoachMessage(prompt)
                             }
                         },
-                        enabled = isOnline && streamingText == null,
+                        enabled = isOnline && !isSending && streamingText == null,
                         label = { Text(prompt, style = MaterialTheme.typography.labelMedium) }
                     )
                 }
@@ -370,7 +392,7 @@ fun AICoachScreen(
                     ) {
                         if (isTranscribing) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            Text("Transcribing audio with Gemini...", style = MaterialTheme.typography.labelMedium)
+                            Text("Transcribing audio with Gemini AI...", style = MaterialTheme.typography.labelMedium)
                         } else {
                             Icon(Icons.Rounded.Mic, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                             Text("Recording audio... Tap Stop to transcribe.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onErrorContainer)
@@ -393,7 +415,7 @@ fun AICoachScreen(
                         if (isRecordingAudio) stopAndTranscribeAudio()
                         else requestMicAndRun("transcribe")
                     },
-                    enabled = isOnline && !isTranscribing && streamingText == null,
+                    enabled = isOnline && !isTranscribing && !isSending && streamingText == null,
                     colors = if (isRecordingAudio) {
                         IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = MaterialTheme.colorScheme.error,
@@ -426,17 +448,17 @@ fun AICoachScreen(
                 FilledIconButton(
                     onClick = {
                         val toSend = inputText.trim()
-                        if (toSend.isNotEmpty()) {
+                        if (toSend.isNotEmpty() && !isSending && streamingText == null) {
                             inputText = ""
                             viewModel.sendCoachMessage(toSend)
                         }
                     },
-                    enabled = isOnline && streamingText == null && !isTranscribing && inputText.isNotBlank(),
+                    enabled = isOnline && !isSending && streamingText == null && !isTranscribing && inputText.isNotBlank(),
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("coach_send_button")
                 ) {
-                    if (streamingText != null) {
+                    if (isSending || streamingText != null) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(20.dp),
                             strokeWidth = 2.dp,
@@ -450,7 +472,7 @@ fun AICoachScreen(
         }
     }
 
-    // Live Voice Conversation Dialog (Gemini Live API)
+    // Live Voice Conversation Dialog (Gemini Live Voice)
     if (showLiveVoiceDialog) {
         val pulseTransition = rememberInfiniteTransition(label = "voice_pulse")
         val pulseScale by pulseTransition.animateFloat(
@@ -492,7 +514,7 @@ fun AICoachScreen(
                     }
                     val statusText = when (val st = liveVoiceState) {
                         LiveVoiceState.Idle -> "Ready to start live voice conversation."
-                        LiveVoiceState.Connecting -> "Connecting to Gemini Live (gemini-3.8-live)..."
+                        LiveVoiceState.Connecting -> "Connecting to Gemini Live Voice..."
                         LiveVoiceState.Active -> "Live voice active — speak naturally about your goals, habits, or daily plan."
                         is LiveVoiceState.Error -> st.message
                     }
@@ -580,7 +602,7 @@ private fun ChatBubble(
                 if (isStreaming) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Streaming live from Gemini...",
+                        text = "Generating response...",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -598,7 +620,7 @@ private fun ChatBubble(
                     AssistChip(
                         onClick = { onOpenSource(src.uri) },
                         leadingIcon = {
-                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
                         },
                         label = {
                             Text(

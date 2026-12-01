@@ -7,13 +7,15 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.example.data.local.PreferencesManager
-import com.example.data.remote.FirebaseAiService
+import com.example.data.remote.AiCoachException
+import com.example.data.remote.GeminiAiService
 import com.example.data.repository.LifePathRepository
 import com.example.di.AppContainer
 import com.example.domain.analytics.GoalPredictionEngine
 import com.example.domain.analytics.PerformanceAnalyticsEngine
 import com.example.domain.model.ActivityLog
 import com.example.domain.model.ActivityStatus
+import com.example.domain.model.AiBackendProvider
 import com.example.domain.model.AiReport
 import com.example.domain.model.AiTone
 import com.example.domain.model.CoachMessage
@@ -21,6 +23,7 @@ import com.example.domain.model.CoachModelMode
 import com.example.domain.model.CoachSender
 import com.example.domain.model.DailyPlanDraft
 import com.example.domain.model.DailyTask
+import com.example.domain.model.DirectAiProvider
 import com.example.domain.model.FocusRecord
 import com.example.domain.model.FocusRecordType
 import com.example.domain.model.FocusSpot
@@ -48,6 +51,7 @@ import com.example.domain.model.OutdoorActivityType
 import com.example.domain.model.OutdoorAiAnalysisResult
 import com.example.domain.model.OutdoorCompletionStatus
 import com.example.domain.model.OutdoorRecordKind
+import com.example.domain.model.LiveVoiceSession
 import com.example.domain.model.WellnessLog
 import com.example.domain.model.WellnessLogType
 import com.example.location.NearbyDiscoveryCategory
@@ -56,8 +60,6 @@ import com.example.location.NearbyPlacesHelper
 import com.example.location.OutdoorTrackingService
 import com.example.location.OutdoorTrackingSessionState
 import com.example.location.OutdoorTrackingStateHolder
-import com.google.firebase.ai.type.LiveSession
-import com.google.firebase.ai.type.PublicPreviewAPI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -75,7 +77,7 @@ class LifePathViewModel(
     private val initialDisplayName: String,
     private val initialEmail: String,
     private val repository: LifePathRepository,
-    private val aiService: FirebaseAiService,
+    private val aiService: GeminiAiService,
     private val preferences: PreferencesManager
 ) : ViewModel() {
 
@@ -117,6 +119,33 @@ class LifePathViewModel(
 
     val focusReminderEnabled: StateFlow<Boolean> = preferences.focusReminderEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), false)
+
+    val geminiKeyHint: StateFlow<String> = preferences.geminiKeyHint
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), "")
+
+    val geminiModel: StateFlow<String> = preferences.geminiModel
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), "gemini-3.5-flash-lite")
+
+    val aiBackendUrl: StateFlow<String> = preferences.aiBackendUrl
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), "")
+
+    val aiBackendProvider: StateFlow<AiBackendProvider> = preferences.aiBackendProvider
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), AiBackendProvider.AUTO)
+
+    val directAiProvider: StateFlow<DirectAiProvider> = preferences.directAiProvider
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), DirectAiProvider.GEMINI)
+
+    val openAiCompatibleBaseUrl: StateFlow<String> = preferences.openAiCompatibleBaseUrl
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), "https://api.z.ai/api/paas/v4")
+
+    val openAiCompatibleModel: StateFlow<String> = preferences.openAiCompatibleModel
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), "glm-4.5")
+
+    val openAiCompatibleKeyHint: StateFlow<String> = preferences.openAiCompatibleKeyHint
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), "")
+
+    val hasBuiltInGeminiKey: Boolean = aiService.hasBuiltInApiKey()
+    val builtInGeminiKeyMask: String = aiService.builtInKeyMask()
 
     val lastSyncMillis: StateFlow<Long> = preferences.lastSyncMillis
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0L)
@@ -176,14 +205,19 @@ class LifePathViewModel(
     private val _coachError = MutableStateFlow<String?>(null)
     val coachError: StateFlow<String?> = _coachError.asStateFlow()
 
+    private val _coachErrorIsConfig = MutableStateFlow(false)
+    val coachErrorIsConfig: StateFlow<Boolean> = _coachErrorIsConfig.asStateFlow()
+
+    private val _isSendingCoachMessage = MutableStateFlow(false)
+    val isSendingCoachMessage: StateFlow<Boolean> = _isSendingCoachMessage.asStateFlow()
+
     private val _isTranscribingAudio = MutableStateFlow(false)
     val isTranscribingAudio: StateFlow<Boolean> = _isTranscribingAudio.asStateFlow()
 
     private val _liveVoiceState = MutableStateFlow<LiveVoiceState>(LiveVoiceState.Idle)
     val liveVoiceState: StateFlow<LiveVoiceState> = _liveVoiceState.asStateFlow()
 
-    @OptIn(PublicPreviewAPI::class)
-    private var activeLiveSession: LiveSession? = null
+    private var activeLiveSession: LiveVoiceSession? = null
 
     private val _outdoorAiAnalysisState = MutableStateFlow<UiState<OutdoorAiAnalysisResult>>(UiState.Idle)
     val outdoorAiAnalysisState: StateFlow<UiState<OutdoorAiAnalysisResult>> = _outdoorAiAnalysisState.asStateFlow()
@@ -687,16 +721,37 @@ class LifePathViewModel(
         _coachSearchGroundingEnabled.value = !_coachSearchGroundingEnabled.value
     }
 
+    fun dismissCoachError() {
+        _coachError.value = null
+        _coachErrorIsConfig.value = false
+    }
+
+    fun retryLastCoachMessage() {
+        val lastUserMsg = coachMessages.value.lastOrNull()?.takeIf { it.sender == CoachSender.USER } ?: return
+        sendCoachMessage(lastUserMsg.content)
+    }
+
     fun sendCoachMessage(messageText: String) {
         val trimmed = messageText.trim()
-        if (trimmed.isEmpty() || _coachStreamingText.value != null) return
+        if (trimmed.isEmpty() || _isSendingCoachMessage.value || _coachStreamingText.value != null) return
+
+        // Set sending/streaming state synchronously before launch to prevent duplicate rapid submissions
+        _isSendingCoachMessage.value = true
+        _coachError.value = null
+        _coachErrorIsConfig.value = false
+        _coachStreamingText.value = ""
+        _coachStreamingSources.value = emptyList()
+
         viewModelScope.launch {
-            _coachError.value = null
             val existingHistory = coachMessages.value
-            repository.addCoachMessage(currentUserId, CoachSender.USER, trimmed)
-            _coachStreamingText.value = ""
-            _coachStreamingSources.value = emptyList()
+            val isImmediateDuplicateRetry = existingHistory.lastOrNull()?.let {
+                it.sender == CoachSender.USER && it.content.trim() == trimmed
+            } == true
+
             try {
+                if (!isImmediateDuplicateRetry) {
+                    repository.addCoachMessage(currentUserId, CoachSender.USER, trimmed)
+                }
                 val contextSummary = repository.buildCompactAiContext(currentUserId)
                 var finalText = ""
                 var finalSources = emptyList<GroundedSource>()
@@ -719,6 +774,8 @@ class LifePathViewModel(
                     if (finalSources.isNotEmpty()) {
                         _coachMessageSources.value = _coachMessageSources.value + (saved.id to finalSources)
                     }
+                } else {
+                    _coachError.value = "AI Coach returned an empty response. Please try again."
                 }
             } catch (e: CancellationException) {
                 _coachStreamingText.value = null
@@ -728,7 +785,10 @@ class LifePathViewModel(
                 Log.e(TAG, "Coach chat failed", e)
                 _coachStreamingText.value = null
                 _coachStreamingSources.value = emptyList()
+                _coachErrorIsConfig.value = (e as? AiCoachException)?.isConfigurationError == true
                 _coachError.value = e.localizedMessage ?: "Unable to reach AI Coach. Check your connection and try again."
+            } finally {
+                _isSendingCoachMessage.value = false
             }
         }
     }
@@ -756,7 +816,6 @@ class LifePathViewModel(
         }
     }
 
-    @OptIn(PublicPreviewAPI::class)
     fun startLiveVoiceCoach() {
         if (_liveVoiceState.value is LiveVoiceState.Connecting || _liveVoiceState.value is LiveVoiceState.Active) return
         viewModelScope.launch {
@@ -786,7 +845,6 @@ class LifePathViewModel(
         }
     }
 
-    @OptIn(PublicPreviewAPI::class)
     fun stopLiveVoiceCoach() {
         viewModelScope.launch {
             stopLiveVoiceCoachInternal()
@@ -794,7 +852,6 @@ class LifePathViewModel(
         }
     }
 
-    @OptIn(PublicPreviewAPI::class)
     private suspend fun stopLiveVoiceCoachInternal() {
         val session = activeLiveSession
         activeLiveSession = null
@@ -997,7 +1054,6 @@ class LifePathViewModel(
         _nearbyDiscoveryState.value = UiState.Idle
     }
 
-    @OptIn(PublicPreviewAPI::class)
     override fun onCleared() {
         super.onCleared()
         try {
@@ -1136,6 +1192,153 @@ class LifePathViewModel(
 
     fun setFocusReminder(enabled: Boolean) {
         viewModelScope.launch { preferences.setFocusReminder(enabled) }
+    }
+
+    private fun isZaiKeyFormat(raw: String): Boolean =
+        raw.trim().matches(Regex("^[0-9a-fA-F]{32}\\.[A-Za-z0-9_\\-]{12,}$"))
+
+    fun setGeminiApiKey(key: String) {
+        val trimmed = key.trim()
+        viewModelScope.launch {
+            if (trimmed.isBlank()) {
+                preferences.setGeminiApiKey("")
+                preferences.setOpenAiCompatibleApiKey("")
+                preferences.setDirectAiProvider(DirectAiProvider.GEMINI)
+                _snackbarMessage.value = "API key cleared"
+            } else if (isZaiKeyFormat(trimmed)) {
+                preferences.setOpenAiCompatibleBaseUrl("https://api.z.ai/api/paas/v4")
+                preferences.setOpenAiCompatibleModel("glm-4.5")
+                preferences.setOpenAiCompatibleApiKey(trimmed)
+                preferences.setDirectAiProvider(DirectAiProvider.OPENAI_COMPATIBLE)
+                preferences.setGeminiApiKey("")
+                _snackbarMessage.value = "Z.AI API key saved"
+            } else {
+                preferences.setGeminiApiKey(trimmed)
+                preferences.setDirectAiProvider(DirectAiProvider.GEMINI)
+                preferences.setOpenAiCompatibleApiKey("")
+                _snackbarMessage.value = "Gemini API key saved"
+            }
+            _coachError.value = null
+            _coachErrorIsConfig.value = false
+        }
+    }
+
+    fun setGeminiModel(model: String) {
+        viewModelScope.launch {
+            preferences.setGeminiModel(model)
+            _snackbarMessage.value = "Gemini model set to $model"
+        }
+    }
+
+    fun setAiBackendUrl(url: String) {
+        val trimmed = url.trim().trimEnd('/')
+        if (trimmed.isNotBlank() && !GeminiAiService.isValidBackendUrl(trimmed)) {
+            _snackbarMessage.value = "Invalid backend URL. Use HTTPS, or http://10.0.2.2 / LAN IP in debug builds."
+            return
+        }
+        viewModelScope.launch {
+            preferences.setAiBackendUrl(trimmed)
+            _coachError.value = null
+            _coachErrorIsConfig.value = false
+            _snackbarMessage.value = if (trimmed.isBlank()) "Backend proxy URL cleared" else "Secure backend URL saved"
+        }
+    }
+
+    fun testBackendEndpoint(url: String, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            val res = aiService.testBackendConnection(url)
+            res.onSuccess { msg -> onResult(true, msg) }
+            res.onFailure { err -> onResult(false, err.localizedMessage ?: "Backend connection failed") }
+        }
+    }
+
+    fun clearGeminiApiKey() {
+        setGeminiApiKey("")
+    }
+
+    fun testGeminiKey(key: String, onResult: (Boolean, String) -> Unit) {
+        val trimmed = key.trim()
+        viewModelScope.launch {
+            val res = when {
+                trimmed.isNotBlank() && isZaiKeyFormat(trimmed) ->
+                    aiService.testOpenAiCompatibleKey(
+                        apiKey = trimmed,
+                        baseUrl = "https://api.z.ai/api/paas/v4",
+                        model = "glm-4.5"
+                    )
+                trimmed.isNotBlank() ->
+                    aiService.testApiKey(trimmed)
+                directAiProvider.value == DirectAiProvider.OPENAI_COMPATIBLE ||
+                    (openAiCompatibleKeyHint.value.isNotBlank() && geminiKeyHint.value.isBlank()) ->
+                    aiService.testConfiguredOpenAiCompatibleKey()
+                else ->
+                    aiService.testConfiguredApiKey()
+            }
+            res.onSuccess { msg -> onResult(true, msg) }
+            res.onFailure { err -> onResult(false, err.localizedMessage ?: "AI connection failed") }
+        }
+    }
+
+    fun setAiBackendProvider(provider: AiBackendProvider) {
+        viewModelScope.launch {
+            preferences.setAiBackendProvider(provider)
+            _coachError.value = null
+            _coachErrorIsConfig.value = false
+            _snackbarMessage.value = "Backend AI provider set to ${provider.label}"
+        }
+    }
+
+    fun setDirectAiProvider(provider: DirectAiProvider) {
+        viewModelScope.launch {
+            preferences.setDirectAiProvider(provider)
+            _coachError.value = null
+            _coachErrorIsConfig.value = false
+            _snackbarMessage.value = "Direct AI provider set to ${provider.label}"
+        }
+    }
+
+    fun saveOpenAiCompatibleConfig(baseUrl: String, model: String, apiKey: String) {
+        val cleanedUrl = baseUrl.trim().trimEnd('/')
+        if (cleanedUrl.isNotBlank() && !GeminiAiService.isValidBackendUrl(cleanedUrl)) {
+            _snackbarMessage.value = "Invalid endpoint URL. Use HTTPS (e.g. https://api.z.ai/api/paas/v4) or local HTTP in debug builds."
+            return
+        }
+        viewModelScope.launch {
+            preferences.setOpenAiCompatibleBaseUrl(cleanedUrl)
+            preferences.setOpenAiCompatibleModel(model)
+            if (apiKey.isNotBlank()) {
+                preferences.setOpenAiCompatibleApiKey(apiKey)
+            }
+            _coachError.value = null
+            _coachErrorIsConfig.value = false
+            _snackbarMessage.value = "Z.AI / OpenAI-compatible settings saved"
+        }
+    }
+
+    fun clearOpenAiCompatibleApiKey() {
+        viewModelScope.launch {
+            preferences.setOpenAiCompatibleApiKey("")
+            _coachError.value = null
+            _coachErrorIsConfig.value = false
+            _snackbarMessage.value = "OpenAI-compatible API key cleared"
+        }
+    }
+
+    fun testOpenAiCompatibleKey(
+        apiKey: String,
+        baseUrl: String,
+        model: String,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = if (apiKey.isBlank()) {
+                aiService.testConfiguredOpenAiCompatibleKey(baseUrlOverride = baseUrl, modelOverride = model)
+            } else {
+                aiService.testOpenAiCompatibleKey(apiKey = apiKey, baseUrl = baseUrl, model = model)
+            }
+            res.onSuccess { msg -> onResult(true, msg) }
+            res.onFailure { err -> onResult(false, err.localizedMessage ?: "OpenAI-compatible connection failed") }
+        }
     }
 
     fun exportDataJson(onReady: (String) -> Unit) {

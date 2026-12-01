@@ -11,6 +11,7 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
+import com.example.di.AppContainer
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -24,6 +25,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import java.util.UUID
+
+const val GOOGLE_CONFIG_MISSING = "GOOGLE_CONFIG_MISSING"
+
+data class AuthSession(
+    val uid: String,
+    val displayName: String,
+    val email: String,
+    val isGuest: Boolean = false
+)
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -32,7 +43,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 /**
- * Silent Auto-Sign-In on startup using GetGoogleIdOption exclusively (one option per request).
+ * Silent Auto-Sign-In on startup using GetGoogleIdOption exclusively.
  */
 fun attemptAutoSignIn(
     context: Context,
@@ -46,8 +57,11 @@ fun attemptAutoSignIn(
         return
     }
     val clientId = try {
-        context.getString(R.string.default_web_client_id)
+        context.getString(R.string.default_web_client_id).takeIf { it != "AI_STUDIO_CLIENT_ID_PLACEHOLDER" }
     } catch (_: Exception) {
+        null
+    }
+    if (clientId.isNullOrBlank()) {
         onUnauthenticated()
         return
     }
@@ -83,7 +97,7 @@ fun attemptAutoSignIn(
 }
 
 /**
- * Interactive Google Sign-In using GetSignInWithGoogleOption exclusively (one option per request).
+ * Interactive Google Sign-In using GetSignInWithGoogleOption exclusively.
  */
 fun onGoogleSignInClicked(
     context: Context,
@@ -96,9 +110,14 @@ fun onGoogleSignInClicked(
     val clientId = try {
         context.getString(R.string.default_web_client_id)
     } catch (_: Exception) {
-        onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
+        null
+    }
+
+    if (clientId.isNullOrBlank() || clientId == "AI_STUDIO_CLIENT_ID_PLACEHOLDER") {
+        onAuthError(GOOGLE_CONFIG_MISSING)
         return
     }
+
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
@@ -113,25 +132,63 @@ fun onGoogleSignInClicked(
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             } else {
-                onAuthError("Unexpected credential type returned.")
+                onAuthError("Unexpected credential type returned from Google Sign-In.")
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
             onAuthCancelled()
         } catch (e: NoCredentialException) {
             Log.w("Auth", "No Google account credentials available on device: ${e.message}", e)
-            onAuthError("No Google account found on this device. Please add a Google account in Android Settings and try again.")
+            onAuthError("No Google account found on this device. Please add a Google account in Android Settings or use Continue as Guest.")
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed. Please try again.")
+            val msg = e.localizedMessage.orEmpty()
+            if (msg.contains("10:") || msg.contains("16:") || msg.contains("DEVELOPER_ERROR")) {
+                onAuthError(GOOGLE_CONFIG_MISSING)
+            } else {
+                onAuthError(msg.ifBlank { "Sign in failed. Please try again or continue as guest." })
+            }
         }
     }
 }
 
 /**
- * Safe Sign-Out inside NonCancellable to clear Credential Manager state before Firebase signOut.
+ * Instant Guest / Demo Sign-In ensuring anyone can use the app immediately without Google account lock.
+ */
+fun signInAsGuest(
+    context: Context,
+    onSuccess: () -> Unit,
+    onError: (String) -> Unit,
+    scope: CoroutineScope
+) {
+    scope.launch {
+        try {
+            // First attempt Firebase Anonymous Auth if available
+            try {
+                Firebase.auth.signInAnonymously().await()
+                onSuccess()
+                return@launch
+            } catch (e: Exception) {
+                Log.w("Auth", "Firebase Anonymous auth skipped or failed: ${e.message}")
+            }
+
+            // Fallback to local guest user session
+            val preferences = AppContainer.getInstance(context).preferences
+            val guestId = "guest_" + UUID.randomUUID().toString().replace("-", "").take(12)
+            preferences.setGuestUserId(guestId)
+            onSuccess()
+        } catch (e: Exception) {
+            Log.e("Auth", "Guest sign in failed", e)
+            onError(e.localizedMessage ?: "Failed to sign in as guest.")
+        }
+    }
+}
+
+/**
+ * Safe Sign-Out clearing Credential Manager, Firebase Auth, and local Guest session.
  */
 fun signOutUser(
+    context: Context? = null,
     credentialManager: CredentialManager,
     scope: CoroutineScope,
     onBeforeSignOut: suspend () -> Unit = {},
@@ -145,7 +202,12 @@ fun signOutUser(
             } catch (e: Exception) {
                 Log.w("Auth", "Failed to clear credential state: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                try {
+                    context?.let { AppContainer.getInstance(it).preferences.setGuestUserId(null) }
+                } catch (_: Exception) {}
+                try {
+                    Firebase.auth.signOut()
+                } catch (_: Exception) {}
                 onSignOutComplete()
             }
         }

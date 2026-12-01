@@ -10,7 +10,7 @@ private const val TAG = "AudioRecorderHelper"
 
 /**
  * Lightweight microphone recorder outputting AAC M4A bytes ("audio/mp4")
- * suitable for inline transcription with Gemini via Firebase AI Logic.
+ * suitable for inline transcription with Google Gemini AI.
  */
 class AudioRecorderHelper(private val context: Context) {
     private var recorder: MediaRecorder? = null

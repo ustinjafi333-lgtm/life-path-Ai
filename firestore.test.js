@@ -401,3 +401,193 @@ test("Outdoor & Extracurricular activities owner-only rules, schema bounds, and 
   // Owner delete succeeds
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("outdoor_activities").doc("out_gps_1").delete());
 });
+
+test("AI connections metadata, credential isolation, OAuth state lock-down, preferences, and usage rules", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const ts = past();
+
+  // Valid owner-scoped BACKEND_PROXY connection metadata (HTTPS, no secret fields)
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("ai_connections").doc("conn_openai_1").set({
+      userId: ALICE_UID,
+      providerType: "OPENAI",
+      authMethod: "API_KEY",
+      executionMode: "BACKEND_PROXY",
+      storageLocation: "BACKEND_ENCRYPTED",
+      status: "CONNECTED",
+      displayName: "My OpenAI",
+      endpointUrl: "https://api.openai.com/v1",
+      selectedModel: "gpt-4.1-mini",
+      secretKeyHint: "••••4821",
+      capabilities: { supportsText: true, supportsStructuredJson: true, supportsStreaming: true },
+      isDefault: true,
+      lastTestedAtMillis: 1730000000000,
+      lastErrorSummary: "",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Valid owner-scoped LOCAL_LAN connection metadata (http LAN permitted on device-side policy only)
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("ai_connections").doc("conn_ollama_1").set({
+      userId: ALICE_UID,
+      providerType: "LOCAL_LAN",
+      authMethod: "NONE",
+      executionMode: "LOCAL_LAN",
+      storageLocation: "NONE",
+      status: "UNVERIFIED",
+      displayName: "Home Ollama",
+      endpointUrl: "http://192.168.1.50:11434/v1",
+      selectedModel: "llama3.1",
+      secretKeyHint: "",
+      isDefault: false,
+      lastTestedAtMillis: 0,
+      lastErrorSummary: "",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Reject BACKEND_PROXY with insecure http:// endpoint URL
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("ai_connections").doc("conn_http_bad").set({
+      userId: ALICE_UID,
+      providerType: "OPENAI_COMPATIBLE",
+      authMethod: "API_KEY",
+      executionMode: "BACKEND_PROXY",
+      storageLocation: "BACKEND_ENCRYPTED",
+      status: "UNVERIFIED",
+      displayName: "Insecure Endpoint",
+      endpointUrl: "http://evil.example.com/v1",
+      selectedModel: "custom",
+      secretKeyHint: "••••9999",
+      isDefault: false,
+      lastTestedAtMillis: 0,
+      lastErrorSummary: "",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Reject plaintext or encrypted credential fields in client-writable ai_connections
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("ai_connections").doc("conn_leak_bad").set({
+      userId: ALICE_UID,
+      providerType: "GEMINI",
+      authMethod: "API_KEY",
+      executionMode: "BACKEND_PROXY",
+      storageLocation: "BACKEND_ENCRYPTED",
+      status: "UNVERIFIED",
+      displayName: "Leaked",
+      selectedModel: "gemini-3.5-flash-lite",
+      secretKeyHint: "••••1234",
+      apiKey: "AQ.should_be_rejected",
+      isDefault: false,
+      lastTestedAtMillis: 0,
+      lastErrorSummary: "",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Reject updating ai_connections with accessToken/secret field
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("ai_connections").doc("conn_openai_1").update({
+      accessToken: "secret-oauth-token",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Owner update succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("ai_connections").doc("conn_openai_1").update({
+      selectedModel: "gpt-4.1",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Cross-user and unauthenticated access to ai_connections denied
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("ai_connections").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("ai_connections").doc("conn_openai_1").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("ai_connections").doc("conn_openai_1").delete());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("ai_connections").get());
+
+  // Server-only collections: ai_connection_secrets & ai_oauth_states MUST deny all client reads & writes (even owner!)
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await adminDb.collection("users").doc(ALICE_UID).collection("ai_connection_secrets").doc("conn_openai_1").set({
+      userId: ALICE_UID,
+      connectionId: "conn_openai_1",
+      keyVersion: 1,
+      algorithm: "AES-256-GCM",
+      iv: "iv_b64",
+      authTag: "tag_b64",
+      ciphertext: "secret_ciphertext",
+      updatedAt: ts,
+    });
+    await adminDb.collection("users").doc(ALICE_UID).collection("ai_oauth_states").doc("state_1").set({
+      userId: ALICE_UID,
+      connectionId: "conn_oauth_1",
+      providerType: "GEMINI",
+      stateHash: "hash123",
+      pkceVerifierCiphertext: "enc123",
+      expiresAt: ts,
+      createdAt: ts,
+    });
+    await adminDb.collection("users").doc(ALICE_UID).collection("ai_usage").doc("2026-11").set({
+      userId: ALICE_UID,
+      periodKey: "2026-11",
+      requestCount: 12,
+      inputTokens: 4500,
+      outputTokens: 1200,
+      errorCount: 0,
+      updatedAt: ts,
+    });
+  });
+
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).collection("ai_connection_secrets").doc("conn_openai_1").get());
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).collection("ai_connection_secrets").get());
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).collection("ai_connection_secrets").doc("conn_openai_2").set({
+    ciphertext: "forged",
+  }));
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("ai_connection_secrets").doc("conn_openai_1").get());
+
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).collection("ai_oauth_states").doc("state_1").get());
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).collection("ai_oauth_states").doc("state_2").set({ stateHash: "x" }));
+
+  // ai_preferences: owner CRUD allowed, secret fields/unauthenticated/cross-user rejected
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("ai_preferences").doc("default").set({
+      userId: ALICE_UID,
+      defaultConnectionId: "conn_openai_1",
+      fallbackConnectionIds: ["conn_ollama_1"],
+      allowAutomaticFallback: false,
+      preferLocalForPrivacy: false,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("ai_preferences").doc("default").get());
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("ai_preferences").doc("default").update({
+      fallbackConnectionIds: ["a", "b", "c", "d"],
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // ai_usage: owner can read, nobody on client can write, cross-user read denied
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("ai_usage").doc("2026-11").get());
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("ai_usage").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("ai_usage").doc("2026-11").get());
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("ai_usage").doc("2026-11").set({
+      userId: ALICE_UID,
+      requestCount: 0,
+    })
+  );
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).collection("ai_usage").doc("2026-11").delete());
+});
+

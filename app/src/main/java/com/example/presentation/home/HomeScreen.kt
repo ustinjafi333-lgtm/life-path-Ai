@@ -334,7 +334,7 @@ fun HomeScreen(
                 when (val s = insightState) {
                     is UiState.Idle -> {
                         Text(
-                            text = "Tap refresh to let Gemini analyze your active goals and today's schedule for a personalized coaching cue.",
+                            text = "Tap refresh to let Gemini AI analyze your active goals and today's schedule for a personalized coaching cue.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

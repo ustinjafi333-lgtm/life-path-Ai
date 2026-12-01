@@ -1,4 +1,16 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.util.Properties
+
+val localProperties = Properties().apply {
+  val localPropsFile = rootProject.file("local.properties")
+  if (localPropsFile.exists()) {
+    localPropsFile.inputStream().use { load(it) }
+  }
+}
+val builtInDebugGeminiKey: String = localProperties.getProperty("GEMINI_API_KEY", "")
+  .trim()
+  .replace("\\", "\\\\")
+  .replace("\"", "\\\"")
 
 plugins {
   alias(libs.plugins.android.application)
@@ -21,6 +33,7 @@ android {
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     manifestPlaceholders["MAPS_API_KEY"] = "YOUR_GOOGLE_MAPS_API_KEY"
+    buildConfigField("String", "BUILT_IN_GEMINI_API_KEY", "\"\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -54,6 +67,7 @@ android {
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
+      buildConfigField("String", "BUILT_IN_GEMINI_API_KEY", "\"$builtInDebugGeminiKey\"")
     }
   }
   compileOptions {
@@ -77,6 +91,9 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("GEMINI_API_KEY")
+  ignoreList.add("OPENAI_API_KEY")
+  ignoreList.add("ANTHROPIC_API_KEY")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
@@ -121,7 +138,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
-  // implementation(libs.okhttp)
+  implementation(libs.okhttp)
   implementation(libs.maps.compose)
   implementation(libs.play.services.location)
   // implementation(libs.retrofit)

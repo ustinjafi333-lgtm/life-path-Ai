@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "659209568005",
+    "project_id": "lifepath-ai-d1f72",
+    "storage_bucket": "lifepath-ai-d1f72.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:659209568005:android:5305757fa997a8de40c16c",
+        "android_client_info": {
+          "package_name": "com.aistudio.lifepathai.k7m2vx"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCsoY8hTvVTvOjeCHVFLx6CfIMQv5k1y2w"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

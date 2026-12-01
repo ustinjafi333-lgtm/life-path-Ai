@@ -24,14 +24,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -39,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -55,10 +61,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import com.example.BuildConfig
 import com.example.data.remote.signOutUser
 import com.example.domain.model.IntegrationState
@@ -89,8 +98,20 @@ fun SettingsScreen(
     val focusReminder by viewModel.focusReminderEnabled.collectAsStateWithLifecycle()
     val lastSyncMillis by viewModel.lastSyncMillis.collectAsStateWithLifecycle()
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
+    val savedGeminiKeyHint by viewModel.geminiKeyHint.collectAsStateWithLifecycle()
+    val savedBackendUrl by viewModel.aiBackendUrl.collectAsStateWithLifecycle()
+    val savedOpenAiKeyHint by viewModel.openAiCompatibleKeyHint.collectAsStateWithLifecycle()
+    val hasBuiltInKey = viewModel.hasBuiltInGeminiKey
+    val builtInKeyMask = viewModel.builtInGeminiKeyMask
 
     var showDeleteAllDialog by remember { mutableStateOf(false) }
+    var apiKeyInput by remember { mutableStateOf("") }
+    var backendUrlInput by remember(savedBackendUrl) { mutableStateOf(savedBackendUrl) }
+    var isKeyVisible by remember { mutableStateOf(false) }
+    var isTestingBackend by remember { mutableStateOf(false) }
+    var testBackendResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var isTestingKey by remember { mutableStateOf(false) }
+    var testKeyResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -111,48 +132,56 @@ fun SettingsScreen(
         k.isNotBlank() && k != "YOUR_GOOGLE_MAPS_API_KEY"
     }
 
-    val integrations = remember(isMapsConfigured) {
+    val hasGeminiKey = savedGeminiKeyHint.isNotBlank() || hasBuiltInKey
+    val activeKeyHint = savedOpenAiKeyHint.ifBlank { savedGeminiKeyHint }
+    val hasDirectAiKey = hasGeminiKey || savedOpenAiKeyHint.isNotBlank()
+    val hasBackendUrl = savedBackendUrl.isNotBlank()
+    val isAiConfigured = hasBackendUrl || hasDirectAiKey
+
+    val integrations = remember(
+        isMapsConfigured,
+        hasGeminiKey,
+        activeKeyHint,
+        hasBuiltInKey,
+        hasBackendUrl,
+        savedBackendUrl
+    ) {
         listOf(
             IntegrationStatusItem(
-                name = "Firebase Auth (Google Sign-In)",
-                description = "Jetpack Credential Manager + Firebase Auth",
+                name = "Account & Sign-In",
+                description = "Google Sign-In and Firebase Authentication",
                 status = IntegrationState.ACTIVE
             ),
             IntegrationStatusItem(
-                name = "Cloud Firestore Sync",
-                description = "Named database with user-scoped zero-trust rules",
+                name = "Cloud Sync",
+                description = "Automatic backup and sync across devices",
                 status = IntegrationState.ACTIVE
             ),
             IntegrationStatusItem(
-                name = "Firebase AI Logic (Chat, Search & Transcription)",
-                description = "Multi-mode Gemini chat, Google Search grounding & audio transcription",
+                name = "AI Coach & Planning",
+                description = when {
+                    hasBackendUrl -> "Connected to your AI backend"
+                    activeKeyHint.isNotBlank() -> "Encrypted API key active ($activeKeyHint)"
+                    hasBuiltInKey -> "Built-in test key active ($builtInKeyMask)"
+                    else -> "Setup required — add a backend URL or API key above"
+                },
+                status = if (isAiConfigured) IntegrationState.ACTIVE else IntegrationState.NOT_CONFIGURED
+            ),
+            IntegrationStatusItem(
+                name = "Voice Dictation",
+                description = "Speech-to-text audio transcription in AI Coach",
+                status = if (hasGeminiKey) IntegrationState.ACTIVE else IntegrationState.NOT_CONFIGURED
+            ),
+            IntegrationStatusItem(
+                name = "Outdoor GPS Tracking",
+                description = "Live route tracking and extracurricular activity log",
                 status = IntegrationState.ACTIVE
             ),
             IntegrationStatusItem(
-                name = "Gemini Live Voice (gemini-3.8-live)",
-                description = "Real-time bidirectional voice coaching via Firebase AI Logic",
-                status = IntegrationState.ACTIVE
-            ),
-            IntegrationStatusItem(
-                name = "Outdoor GPS & Foreground Tracking",
-                description = "Fused Location Provider, built-in route canvas & Extracurricular log",
-                status = IntegrationState.ACTIVE
-            ),
-            IntegrationStatusItem(
-                name = "Google Maps Platform (Optional Tiles & Places)",
-                description = if (isMapsConfigured) "Interactive map tiles, routes & nearby places active"
-                else "Skipped for now — built-in GPS route canvas & Google Maps links active; add MAPS_API_KEY anytime",
+                name = "Maps & Nearby Places",
+                description = if (isMapsConfigured) "Interactive map tiles and nearby place discovery active"
+                else "Using built-in route view and Google Maps links",
                 status = if (isMapsConfigured) IntegrationState.ACTIVE else IntegrationState.NOT_CONFIGURED
-            ),
-            IntegrationStatusItem(
-                name = "Room Local-First Cache & WorkManager",
-                description = "Offline CRUD storage with background synchronization",
-                status = IntegrationState.ACTIVE
-            ),
-            IntegrationStatusItem(
-                name = "External Cloud Functions (/backend)",
-                description = "Node.js 22 Gen 2 project included; deploy separately via Firebase CLI",
-                status = IntegrationState.NOT_CONFIGURED
             )
         )
     }
@@ -175,24 +204,241 @@ fun SettingsScreen(
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Profile Link
-            LifePathCard(
-                onClick = onOpenProfile,
-                modifier = Modifier.testTag("settings_profile_card")
-            ) {
+            // Profile Quick Link
+            LifePathCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Personal Profile & Coaching Preferences", style = MaterialTheme.typography.titleSmall)
-                        Text("Edit ambition, available hours, skills & AI tone", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Personal Profile & Coaching Preferences", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = "Ambition, available hours, learning style, and coaching tone",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedButton(onClick = onOpenProfile, modifier = Modifier.testTag("settings_edit_profile")) {
+                        Icon(Icons.Rounded.Person, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Edit")
                     }
                 }
+            }
+
+            // AI Intelligence Configuration Card (Simplified: Backend URL + API Key)
+            LifePathCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("AI Intelligence", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = when {
+                                savedBackendUrl.isNotBlank() -> "Connected to backend service"
+                                activeKeyHint.isNotBlank() -> "Encrypted API key active ($activeKeyHint)"
+                                hasBuiltInKey -> "Test build key active ($builtInKeyMask)"
+                                else -> "Add a backend URL or API key to enable live AI"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    val ext = LocalLifePathColors.current
+                    Surface(
+                        color = if (isAiConfigured) ext.successContainer else MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = when {
+                                savedBackendUrl.isNotBlank() -> "Backend Ready"
+                                hasDirectAiKey -> "API Key Ready"
+                                else -> "Setup Required"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isAiConfigured) ext.success else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = backendUrlInput,
+                    onValueChange = {
+                        backendUrlInput = it
+                        testBackendResult = null
+                    },
+                    label = { Text("Backend Endpoint URL") },
+                    placeholder = { Text("https://us-central1-lifepath-ai-d1f72.cloudfunctions.net/coachChat") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_ai_backend_url_input"),
+                    singleLine = true
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            viewModel.setAiBackendUrl(backendUrlInput.trim())
+                            testBackendResult = null
+                        },
+                        enabled = backendUrlInput.trim().trimEnd('/') != savedBackendUrl,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_save_ai_backend_url")
+                    ) {
+                        Text("Save URL")
+                    }
+
+                    if (savedBackendUrl.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                backendUrlInput = ""
+                                viewModel.setAiBackendUrl("")
+                                testBackendResult = null
+                            },
+                            modifier = Modifier.testTag("settings_clear_ai_backend_url")
+                        ) {
+                            Text("Clear URL")
+                        }
+                    }
+
+                    if (savedBackendUrl.isNotBlank() || backendUrlInput.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                val urlToTest = backendUrlInput.ifBlank { savedBackendUrl }
+                                isTestingBackend = true
+                                testBackendResult = null
+                                viewModel.testBackendEndpoint(urlToTest) { success, msg ->
+                                    isTestingBackend = false
+                                    testBackendResult = success to msg
+                                }
+                            },
+                            enabled = !isTestingBackend && (backendUrlInput.isNotBlank() || savedBackendUrl.isNotBlank()),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_test_ai_backend_url")
+                        ) {
+                            if (isTestingBackend) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Testing...")
+                            } else {
+                                Text("Test Backend")
+                            }
+                        }
+                    }
+                }
+
+                ConnectionTestBanner(testBackendResult)
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+                OutlinedTextField(
+                    value = apiKeyInput,
+                    onValueChange = {
+                        apiKeyInput = it
+                        testKeyResult = null
+                    },
+                    label = { Text("API Key (Optional, Encrypted)") },
+                    placeholder = {
+                        Text(
+                            if (activeKeyHint.isNotBlank()) {
+                                "Stored ($activeKeyHint) — paste new key to replace"
+                            } else {
+                                "Enter your Gemini or Z.AI API key"
+                            }
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_gemini_key_input"),
+                    visualTransformation = if (isKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { isKeyVisible = !isKeyVisible }) {
+                            Icon(
+                                imageVector = if (isKeyVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (isKeyVisible) "Hide key" else "Show key"
+                            )
+                        }
+                    },
+                    singleLine = true
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            val trimmed = apiKeyInput.trim()
+                            viewModel.setGeminiApiKey(trimmed)
+                            apiKeyInput = ""
+                            testKeyResult = null
+                        },
+                        enabled = apiKeyInput.isNotBlank(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_save_gemini_key")
+                    ) {
+                        Text("Save Key")
+                    }
+
+                    if (activeKeyHint.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                apiKeyInput = ""
+                                viewModel.clearGeminiApiKey()
+                                testKeyResult = null
+                            },
+                            modifier = Modifier.testTag("settings_clear_gemini_key")
+                        ) {
+                            Text("Clear Key")
+                        }
+                    }
+
+                    if (hasDirectAiKey || apiKeyInput.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                val keyToTest = apiKeyInput.trim()
+                                isTestingKey = true
+                                testKeyResult = null
+                                viewModel.testGeminiKey(keyToTest) { success, msg ->
+                                    isTestingKey = false
+                                    testKeyResult = success to msg
+                                }
+                            },
+                            enabled = !isTestingKey && (apiKeyInput.isNotBlank() || hasDirectAiKey),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_test_gemini_key")
+                        ) {
+                            if (isTestingKey) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Testing...")
+                            } else {
+                                Text("Test Connection")
+                            }
+                        }
+                    }
+                }
+
+                ConnectionTestBanner(testKeyResult)
             }
 
             // Appearance
@@ -284,7 +530,7 @@ fun SettingsScreen(
                 }
             }
 
-            // Integration Status Panel (Honest Transparency)
+            // Integration Status Panel
             LifePathCard {
                 Text("Integration Status", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(10.dp))
@@ -361,68 +607,63 @@ fun SettingsScreen(
                             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                             Uri.fromParts("package", context.packageName, null)
                         )
-                        runCatching { context.startActivity(intent) }
+                        context.startActivity(intent)
                     },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_manage_permissions_button")
+                    modifier = Modifier.fillMaxWidth().testTag("settings_open_android_permissions")
                 ) {
                     Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Manage Permissions in Android Settings")
+                    Spacer(Modifier.width(6.dp))
+                    Text("Manage in Android System Settings")
                 }
             }
 
-            // Data Export & Danger Zone
+            // Data Privacy & Export
             LifePathCard {
                 Text("Data & Privacy", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Your data belongs to you. You can export an offline JSON snapshot of your data at any time or permanently delete your account data.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
                 OutlinedButton(
                     onClick = {
                         viewModel.exportDataJson { json ->
-                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "application/json"
-                                putExtra(Intent.EXTRA_SUBJECT, "LifePath AI Personal Data Export")
+                                putExtra(Intent.EXTRA_SUBJECT, "LifePath AI Data Export")
                                 putExtra(Intent.EXTRA_TEXT, json)
                             }
-                            context.startActivity(Intent.createChooser(shareIntent, "Export LifePath AI Data"))
+                            context.startActivity(Intent.createChooser(sendIntent, "Export LifePath AI Data"))
                         }
                     },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_export_data_button")
+                    modifier = Modifier.fillMaxWidth().testTag("settings_export_data")
                 ) {
-                    Icon(Icons.Rounded.Download, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text("Export My Data (JSON)")
                 }
                 Spacer(Modifier.height(8.dp))
-                OutlinedButton(
+                Button(
                     onClick = { showDeleteAllDialog = true },
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_delete_all_button")
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("settings_delete_all_data")
                 ) {
-                    Icon(Icons.Rounded.DeleteForever, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Delete All Personal Data")
+                    Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Delete All Data & Reset")
                 }
             }
 
             // Sign Out
-            Button(
+            OutlinedButton(
                 onClick = {
-                    signOutUser(
-                        credentialManager = credentialManager,
-                        scope = scope,
-                        onSignOutComplete = onSignedOut
-                    )
+                    signOutUser(context = context, credentialManager = credentialManager, scope = scope, onSignOutComplete = onSignedOut)
                 },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer
-                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
@@ -438,7 +679,7 @@ fun SettingsScreen(
                 Text("About LifePath AI", style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "LifePath AI – Your Personal AI Development Coach • Version 1.0.0\nBuilt with Kotlin, Jetpack Compose, Material Design 3, Room, Cloud Firestore, and Firebase AI Logic.",
+                    text = "LifePath AI – Your Personal AI Development Coach • Version 1.0.0",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -470,6 +711,36 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun ConnectionTestBanner(result: Pair<Boolean, String>?) {
+    if (result == null) return
+    val (success, message) = result
+    Spacer(Modifier.height(8.dp))
+    Surface(
+        color = if (success) LocalLifePathColors.current.successContainer else MaterialTheme.colorScheme.errorContainer,
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = if (success) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                contentDescription = null,
+                tint = if (success) LocalLifePathColors.current.success else MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (success) LocalLifePathColors.current.success else MaterialTheme.colorScheme.onErrorContainer
+            )
+        }
+    }
+}
+
+@Composable
 private fun SettingToggleRow(
     title: String,
     subtitle: String,
@@ -478,27 +749,29 @@ private fun SettingToggleRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
 @Composable
-private fun PermissionStatusRow(label: String, granted: Boolean) {
+private fun PermissionStatusRow(name: String, granted: Boolean) {
     val ext = LocalLifePathColors.current
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Text(name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
         Surface(
             color = if (granted) ext.successContainer else MaterialTheme.colorScheme.surfaceVariant,

@@ -8,6 +8,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.example.data.ai.security.AndroidKeystoreSecretStore
 import com.example.data.local.ActivityLogEntity
 import com.example.data.local.CoachMessageEntity
 import com.example.data.local.FocusRecordEntity
@@ -57,7 +58,8 @@ class LifePathRepository(
     private val context: Context,
     private val db: LifePathDatabase,
     private val remote: FirestoreDataSource,
-    private val preferences: PreferencesManager
+    private val preferences: PreferencesManager,
+    private val secretStore: AndroidKeystoreSecretStore? = null
 ) {
     private fun newId(prefix: String): String =
         "${prefix}_${UUID.randomUUID().toString().replace("-", "").take(16)}"
@@ -839,7 +841,9 @@ class LifePathRepository(
         db.coachMessageDao().clearAllForUser(userId)
         db.reportDao().clearAllForUser(userId)
         db.outdoorActivityDao().clearAllForUser(userId)
+        db.aiConnectionDao().clearAllForUser(userId)
         db.userDao().deleteUser(userId)
+        secretStore?.deleteAllForUser(userId)
         return remote.deleteAllUserData(userId)
     }
 }

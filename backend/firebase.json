@@ -9,9 +9,26 @@
       "ignore": [
         "node_modules",
         ".git",
+        ".secret.local",
+        ".secret.local.example",
         "firebase-debug.log",
-        "firebase-debug.*.log"
+        "firebase-debug.*.log",
+        "firestore-debug.log",
+        "test"
       ]
     }
-  ]
+  ],
+  "emulators": {
+    "functions": {
+      "host": "0.0.0.0",
+      "port": 5001
+    },
+    "firestore": {
+      "host": "127.0.0.1",
+      "port": 8080
+    },
+    "ui": {
+      "enabled": true
+    }
+  }
 }

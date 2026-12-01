@@ -2,6 +2,13 @@ package com.example.data.local
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.example.domain.ai.model.AiAuthMethod
+import com.example.domain.ai.model.AiCapabilities
+import com.example.domain.ai.model.AiConnectionMetadata
+import com.example.domain.ai.model.AiConnectionStatus
+import com.example.domain.ai.model.AiExecutionMode
+import com.example.domain.ai.model.AiProviderType
+import com.example.domain.ai.model.AiSecretStorageLocation
 import com.example.domain.model.ActivityLog
 import com.example.domain.model.ActivityStatus
 import com.example.domain.model.AiReport
@@ -610,6 +617,77 @@ data class OutdoorActivityEntity(
             createdAt = o.createdAtMillis,
             updatedAt = o.updatedAtMillis,
             syncState = o.syncState.name,
+            deleted = deleted
+        )
+    }
+}
+
+@Entity(tableName = "ai_connections")
+data class AiConnectionEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val providerType: String,
+    val authMethod: String,
+    val displayName: String,
+    val endpointUrl: String?,
+    val selectedModel: String,
+    val customAuthHeaderName: String?,
+    val secretKeyHint: String,
+    val storageLocation: String,
+    val executionMode: String,
+    val capabilitiesJson: String,
+    val status: String,
+    val isDefault: Boolean,
+    val lastTestedAtMillis: Long,
+    val lastErrorSummary: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val syncState: String,
+    val deleted: Boolean = false
+) {
+    fun toDomain(): AiConnectionMetadata = AiConnectionMetadata(
+        id = id,
+        userId = userId,
+        providerType = AiProviderType.fromName(providerType),
+        authMethod = AiAuthMethod.fromName(authMethod),
+        displayName = displayName,
+        endpointUrl = endpointUrl,
+        selectedModel = selectedModel,
+        customAuthHeaderName = customAuthHeaderName,
+        secretKeyHint = secretKeyHint,
+        storageLocation = AiSecretStorageLocation.fromName(storageLocation),
+        executionMode = AiExecutionMode.fromName(executionMode),
+        capabilities = AiCapabilities.fromJsonString(capabilitiesJson),
+        status = AiConnectionStatus.fromName(status),
+        isDefault = isDefault,
+        lastTestedAtMillis = lastTestedAtMillis,
+        lastErrorSummary = lastErrorSummary,
+        createdAtMillis = createdAt,
+        updatedAtMillis = updatedAt,
+        syncState = SyncState.fromName(syncState)
+    )
+
+    companion object {
+        fun fromDomain(c: AiConnectionMetadata, deleted: Boolean = false): AiConnectionEntity = AiConnectionEntity(
+            id = c.id,
+            userId = c.userId,
+            providerType = c.providerType.name,
+            authMethod = c.authMethod.name,
+            displayName = c.displayName,
+            endpointUrl = c.endpointUrl,
+            selectedModel = c.selectedModel,
+            customAuthHeaderName = c.customAuthHeaderName,
+            secretKeyHint = c.secretKeyHint,
+            storageLocation = c.storageLocation.name,
+            executionMode = c.executionMode.name,
+            capabilitiesJson = c.capabilities.toJsonString(),
+            status = c.status.name,
+            isDefault = c.isDefault,
+            lastTestedAtMillis = c.lastTestedAtMillis,
+            lastErrorSummary = c.lastErrorSummary,
+            createdAt = c.createdAtMillis,
+            updatedAt = c.updatedAtMillis,
+            syncState = c.syncState.name,
             deleted = deleted
         )
     }

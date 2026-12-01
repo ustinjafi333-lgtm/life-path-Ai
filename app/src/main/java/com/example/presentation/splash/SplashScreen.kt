@@ -37,7 +37,11 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.remote.attemptAutoSignIn
+import com.example.di.AppContainer
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.firstOrNull
 
 @Composable
 fun SplashScreen(
@@ -68,6 +72,16 @@ fun SplashScreen(
                 onUnauthenticated()
             }
         }
+
+        // Check if existing Firebase user or guest session exists
+        try {
+            val guestId = AppContainer.getInstance(context).preferences.guestUserId.firstOrNull()
+            if (!guestId.isNullOrBlank() || Firebase.auth.currentUser != null) {
+                finishAuth()
+                return@LaunchedEffect
+            }
+        } catch (_: Exception) {}
+
         try {
             val cm = CredentialManager.create(context)
             attemptAutoSignIn(
@@ -80,7 +94,7 @@ fun SplashScreen(
         } catch (_: Exception) {
             finishUnauth()
         }
-        delay(3_500L)
+        delay(2_500L)
         finishUnauth()
     }
 
